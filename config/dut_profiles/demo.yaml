@@ -1,0 +1,17 @@
+# DUT profile：演示机位
+#
+# 这台"设备"不存在 —— os_ip 用的是 RFC 5737 文档保留地址 192.0.2.10。
+# DEMO_FCT 下的用例不访问网络，所以它只是让 web 上能选到一个演示套件而已。
+#
+# 演示时如果走了完整链路（run_test.py），环境检查会因为 OS SSH 不可达而失败，
+# 这是预期行为；要演示用例执行请用：
+#   py -3.9 TestRunner.py --suite demo
+name: DEMO 演示机位（不连真实设备）
+env: demo
+suite: demo
+os_ip: 192.0.2.10
+bmc_ip: ""
+os_user: ""
+os_pass: ""
+enabled: true
+note: 演示专用；不访问网络，地址为文档保留位 192.0.2.10

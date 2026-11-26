@@ -1,0 +1,22 @@
+# 临时验证计划: 仅含 11-1/11-2(配置与正式 test_plan_v2.0.yaml 一致), 验证后删除
+tests:
+  - id: "11-1"
+    module: LED_POWER_ON
+    enable: true
+    timeout: 20
+    retry: 0
+    fail_continue: true
+    parallel: false
+    confirm:
+      title: "Tester确认MOC卡健康指数灯为红灯"
+      message: "开启LED后，请确认MOC卡健康指数灯是否为红灯闪烁。\nYES=正常(PASS) / NO=异常(FAIL)"
+  - id: "11-2"
+    module: LED_POWER_OFF
+    enable: true
+    timeout: 20
+    retry: 0
+    fail_continue: true
+    parallel: false
+    confirm:
+      title: "Tester确认MOC卡健康指数灯为绿灯"
+      message: "关闭LED后，请确认MOC卡健康指数灯是否为绿灯闪烁。\nYES=正常(PASS) / NO=异常(FAIL)"

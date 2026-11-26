@@ -1,0 +1,44 @@
+# 只起 API 一个服务；DB 用 SQLite 文件，通过 ./data 卷持久化
+# 用法：
+#   cp .env.example .env      # 按需改 MAX_WORKERS / DEFAULT_ENV
+#   docker compose up -d --build
+#   curl -s localhost:8000/health
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: moc-test-api:latest
+    container_name: moc-test-api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # SQLite 必须落在挂载卷内，否则容器重建即丢历史
+      DB_PATH: /app/data/test.db
+      LOG_DIR: /app/logs
+      API_ENV_DIR: /app/data/api_env
+      MAX_WORKERS: "${MAX_WORKERS:-4}"
+      TASK_TIMEOUT_DEFAULT: "${TASK_TIMEOUT_DEFAULT:-600}"
+      TASK_TIMEOUT_GRACE: "${TASK_TIMEOUT_GRACE:-30}"
+      # 未在注册表里单独指定 env 时的基础配置：dev = MOC2.0，j43 = MOC1.5
+      DEFAULT_ENV: "${DEFAULT_ENV:-dev}"
+      TZ: "${TZ:-Asia/Shanghai}"
+    volumes:
+      # SQLite 数据（含 WAL/SHM 文件）与任务日志
+      # Linux 主机若报 /app/data 无写权限（容器内为 appuser uid=1000），
+      # 先执行：sudo chown -R 1000:1000 ./data ./logs
+      # 或改用命名卷：api_data:/app/data、api_logs:/app/logs
+      - ./data:/app/data
+      - ./logs:/app/logs
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status==200 else 1)"
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

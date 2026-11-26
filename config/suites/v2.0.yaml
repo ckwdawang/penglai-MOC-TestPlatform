@@ -1,0 +1,7 @@
+# MOC V2.0 测试套件 — MOC V2.0 服务器
+name: MOC V2.0
+version: "2.0"
+env: dev
+test_plan: test_plan_v2.0.yaml
+testcase_dir: MOC2_0_FCT
+description: MOC V2.0 FCT 测试(33 项启用 / 58 个用例文件)

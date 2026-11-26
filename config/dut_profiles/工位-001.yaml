@@ -1,0 +1,11 @@
+# DUT profile：MOC2.0 机位
+
+name: MOC2.0 机位（在线）
+env: dev
+suite: v2.0
+os_ip: "192.168.1.110"
+bmc_ip: "192.168.1.12"
+os_user: ""
+os_pass: ""
+enabled: true
+note:

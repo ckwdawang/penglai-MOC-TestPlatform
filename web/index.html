@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MOC 测试平台</title>
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+
+<header>
+  <h1>MOC 测试平台</h1>
+  <span class="meta">
+    <span id="env-info">连接中…</span>
+    <span class="hdr-user" id="who"></span>
+    <a class="link" href="/web/stats.html">统计与对比</a>
+    <a class="link" href="#" onclick="logout();return false;">退出</a>
+  </span>
+</header>
+
+<div id="toast"></div>
+
+<main class="layout">
+
+  <aside class="panel">
+    <h2>待测机（DUT）</h2>
+    <div id="dut-list"><div class="empty">加载中…</div></div>
+
+    <h2 style="margin-top:16px">最近运行</h2>
+    <div class="history" id="history"><div class="empty">暂无记录</div></div>
+  </aside>
+
+  <section class="panel">
+    <h2>发起一轮测试</h2>
+
+    <div class="grid3">
+      <div class="field">
+        <label for="f-suite">测试套件</label>
+        <select id="f-suite" onchange="onSuiteChange()"></select>
+      </div>
+      <div class="field">
+        <label for="f-sn">板卡 SN（formal 模式必填）</label>
+        <input type="text" id="f-sn" placeholder="例如 TD11101001036854">
+      </div>
+      <div class="field">
+        <label for="f-mode">测试模式</label>
+        <select id="f-mode">
+          <option value="formal">formal（绑定 SN + FRU 注入）</option>
+          <option value="debug">debug（跳过绑定）</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label>执行阶段</label>
+        <div class="toolbar" style="margin:0">
+          <label style="color:var(--text);display:flex;gap:6px;align-items:center">
+            <input type="checkbox" id="f-fct" checked onchange="onStageChange()"> FCT
+          </label>
+          <label style="color:var(--text);display:flex;gap:6px;align-items:center">
+            <input type="checkbox" id="f-kk" onchange="onStageChange()"> KK 压测
+          </label>
+          <select id="f-kkver" style="width:auto" disabled>
+            <option value="moc20">moc20</option>
+            <option value="moc15">moc15</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>操作人（可选，仅记录）</label>
+        <input type="text" id="f-operator" placeholder="你的名字">
+      </div>
+    </div>
+
+    <div class="field">
+      <label style="color:var(--text);display:flex;gap:6px;align-items:center">
+        <input type="checkbox" id="f-skipenv" onchange="onSkipEnvChange()">
+        跳过环境检查（仅演示 / 调试用）
+      </label>
+      <div class="hint" id="skipenv-hint" style="display:none;color:var(--warn)">
+        注意：跳过环境检查后，用例会在设备状态未知的情况下执行，结果<strong>不能代表真实硬件是否合格</strong>。
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <strong>测试项</strong>
+      <span class="hint" id="plan-hint">选择套件后加载</span>
+      <span class="spacer"></span>
+      <button onclick="selectAll(true)">全选启用项</button>
+      <button onclick="selectAll(false)">清空</button>
+      <button class="primary" id="btn-submit" onclick="submitRun()">开始测试</button>
+    </div>
+
+    <div class="tests" id="test-list"><div class="empty">选择套件后加载测试项</div></div>
+  </section>
+
+  <section class="panel full" id="live-panel">
+    <h2>运行详情</h2>
+    <div id="live-empty" class="empty">尚未发起测试。左侧选一台 DUT，右上选套件后点“开始测试”。</div>
+
+    <div id="live-body" style="display:none">
+      <div class="toolbar">
+        <span>run <strong id="r-id" style="font-family:var(--mono)"></strong></span>
+        <span id="r-status"></span>
+        <span class="hint" id="r-meta"></span>
+        <span class="spacer"></span>
+        <button id="btn-report" onclick="openReport()" style="display:none">打开报告</button>
+        <button id="btn-full" onclick="loadFullLog()" style="display:none">加载全部日志</button>
+        <button class="danger" id="btn-stop" onclick="stopRun()">停止</button>
+      </div>
+
+      <div class="stages" id="r-stages"></div>
+      <div class="hint" id="r-error" style="color:var(--err);margin-bottom:6px"></div>
+
+      <pre id="log"></pre>
+    </div>
+  </section>
+
+</main>
+
+<script src="/web/app.js"></script>
+</body>
+</html>

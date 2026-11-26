@@ -1,0 +1,77 @@
+# ===== 配置模板：复制为 dev.yaml 后填入真实 IP / 账号 / 密码 =====
+# 真实 dev.yaml 含明文密码，已被 .gitignore 排除，不会提交
+
+# ============ 设备连接定义(devices,仿 KK 框架 device 模型)============
+# 测试全过程长连接:测试开始建连,期间在 bmc/os/pc 之间切换复用,结束统一断开
+devices:
+  bmc:                          # BMC 管理芯片(ssh_host 旧名)
+    host: "192.168.1.12"
+    user: "root"
+    pass: "<YOUR_PASSWORD>"       # 建议环境变量: ${BMC_PASS}
+    serial_port: "ttyUSB0"      # BMC 串口设备名(Mega_Console_bmc)
+    serial_baud: "115200"
+  os:                           # DUT 操作系统(ssh_oshost 旧名)
+    # 2026-10-29: 192.168.1.100 现场是 MOC1.5 板卡，不属于 MOC2.0 机位。
+    # 为避免用 MOC2.0 基线误跑 MOC1.5（会得到假 PASS/假 FAIL），此处留空。
+    # MOC2.0 机位上电后，把真实 IP 填回这里即可恢复 CLI 的 --suite v2.0。
+    host: "192.168.1.110"
+    user: "root"
+    pass: "<YOUR_PASSWORD>"
+    serial_port: "ttyUSB1"      # CPU 串口控制台(Console_cpu)
+    serial_baud: "115200"
+#  pc:                           # 治具背板 PC(pc_host 旧名)
+#    host: "192.168.1.10"
+#    user: "root"
+#    pass: "<YOUR_PASSWORD>"
+
+# ============ 基线/期望值(baseline,仿 KK baseline/*.data 性能与规格基线)============
+baseline:
+  bmc_expected_ip: "192.168.1.12"   # BMC 管理 IP 校验(BMC_Network_Check)
+  bmc_pxe_ip: "192.168.1.252"       # PXE 服务器 IP(PING_PXE_IP)
+  remote_os: "CentOS Linux"                # OS_Version_Check 期望发行版名称
+  os_ssd_poh_max: 1000                # Power_On_Hours 上限(测试集21)
+  os_ssd_poh_max_750: 1000            # Power_On_Hours 上限(测试集7)
+  os_cmd_timeout: 10                 # 单条命令超时(秒)
+  os_time_diff_max: 2000000000               # RTC_CHECK_Mega: OS 与真实时间允许差异(秒)
+  iperf_server_ip: "192.168.1.10"   # iperf3 服务端 IP（本机测试机）
+  iperf_min_mbps: 900                # iperf 带宽下限 Mbit/s
+  os_usb3_read_iops_min: 900         # USB3.0 随机读 IOPS 下限
+  os_usb3_write_iops_min: 15         # USB3.0 随机写 IOPS 下限
+  os_usb2_read_iops_min: 900         # USB2.0 随机读 IOPS 下限
+  os_usb2_write_iops_min: 15         # USB2.0 随机写 IOPS 下限
+  blacklist_words: ""                        # 旧兼容字段，新测试用例直接用 blacklist_check.py 中的常量
+  dmesg_blacklist: ""                        # dmesg 检查专用黑名单（为空则用 blacklist_check.DMESG_BLACKLIST）
+  message_blacklist: ""                      # message 检查专用黑名单（为空则用 blacklist_check.MESSAGE_BLACKLIST）
+  sel_blacklist: ""                          # SEL 检查专用黑名单（为空则用 blacklist_check.SEL_BLACKLIST）
+  alioem_sel_blacklist: ""                   # alioem SEL 检查专用黑名单（为空则用 blacklist_check.ALIOEM_SEL_BLACKLIST）
+  sel_whitelist: "bmc_boot_up, timestamp clock sync, acpi power state, bios_boot_up, drive present, button_pressed, transition to running, system event, log area reset, event logging disabled, microcontroller, asserted, fru write, operation log, command"
+  # FRU 编程变量(FRU_PROGRAM,前段流程录入后填入;留空则对应字段跳过)
+  cpu_sn: ""            # CPU 板序列号($CPU_SN)
+  board_pn: ""          # CPU 板料号($Board_PN)
+  prod_pn: ""           # 产品料号($Prod_PN)
+  prod_asset_tag: ""    # 产品资产标签号($Prod_asset_tag_num)
+  fpga_sn: ""           # FPGA 板序列号($FPGA_SN)
+  fpga_bpn: ""          # FPGA 板料号($FPGA_BPN)
+  fpga_ppn: ""          # FPGA 产品料号($FPGA_PPN)
+  # 规格类检查(按实际机器规格调整;不配置则使用脚本内置默认)
+  os_disk_used_max: 90             # 磁盘使用率上限 %(OS_Disk_Check)
+  os_net_min_up: 1                 # 最少 UP 网卡数(OS_Network_Check)
+  os_need_gateway: "true"          # 是否要求默认网关(OS_Network_Check)
+  # os_cpu_min: 8                  # 最小 CPU 逻辑处理器数(不配置则不限制)
+  # os_mem_total_min: 8192         # 最小总内存 MB(不配置则不限制)
+  # os_mem_avail_min: 1024         # 最小可用内存 MB(不配置则不限制)
+  # os_disk_count_min: 4           # 最小磁盘数量(不配置则不限制)
+
+# ============ 工具/命令路径(global_tools,仿 KK global_tools.yaml)============
+global_tools:
+  os_eeupdate64e_cmd: "eeupdate64e"      # MAC 更新命令(CHECK_MAC_FOR_CPU)
+  os_ifconfig_path: "/usr/sbin/ifconfig" # ifconfig 路径(CHECK_MAC_FOR_CPU)
+  os_moc_i2c_st_dir: ""                  # FPGA_Chip_ID_Check: moc_i2c_st.sh 所在目录
+  kk_to_mega_scp_cmd: ""                 # Copy_KK_To_Mega 占位: 具体 scp 命令
+
+# ============ 人工确认弹窗(confirm)窗口初始尺寸 ============
+# FCT 人工确认弹窗(如 11-1/11-2 LED 目检确认)的初始宽高(像素), 可修改;
+# 弹窗运行中操作员也可拖动边框缩放
+confirm_dialog:
+  width: 520
+  height: 260

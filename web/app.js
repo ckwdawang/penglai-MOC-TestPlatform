@@ -1,0 +1,480 @@
+/* MOC 测试平台前端（原生 JS，无构建工具） */
+
+const $ = (id) => document.getElementById(id);
+
+const S = {
+  duts: [],
+  suites: [],
+  plan: [],
+  selected: new Set(),
+  dutId: null,
+  runId: null,
+  stage: "fct",
+  offset: 0,
+  es: null,
+  reports: [],
+  truncated: false,
+};
+
+/* ---------------- 基础工具 ---------------- */
+
+let toastTimer = null;
+function toast(msg, kind) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "show " + (kind || "ok");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ""; }, 5000);
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  let body = null;
+  try { body = await res.json(); } catch (e) { /* 非 JSON */ }
+  if (res.status === 401) {
+    // 会话过期 / 未登录：统一踢回登录页，带上回跳地址
+    const next = encodeURIComponent(location.pathname + location.search);
+    location.replace(`/web/login.html?next=${next}`);
+    throw new Error("未登录");
+  }
+  if (!res.ok) {
+    const d = (body && body.detail) || {};
+    const msg = d.message || (typeof d === "string" ? d : `HTTP ${res.status}`);
+    const err = new Error(msg);
+    err.code = d.code || `HTTP_${res.status}`;
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+async function logout() {
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+  } catch (e) { /* 忽略 */ }
+  location.replace("/web/login.html");
+}
+
+function badge(status) {
+  return `<span class="badge ${status || "pending"}">${(status || "-").toUpperCase()}</span>`;
+}
+
+/* ---------------- 初始化 ---------------- */
+
+async function init() {
+  try {
+    const me = await api("/api/auth/me");
+    if (me && me.user) {
+      $("who").textContent = `${me.user.username}（${me.user.role}）`;
+    }
+  } catch (e) { /* 401 已跳转登录页 */ }
+
+  try {
+    const h = await api("/health");
+    $("env-info").textContent =
+      `并发轮次 ${h.max_concurrent_runs ?? "-"} · 阶段超时 ${h.task_timeout_default ?? "-"}s`;
+  } catch (e) {
+    $("env-info").textContent = "服务未就绪";
+  }
+  await loadSuites();
+  await loadDuts();
+  await loadHistory();
+}
+
+/* ---------------- DUT ---------------- */
+
+async function loadDuts() {
+  try {
+    const d = await api("/api/duts");
+    S.duts = d.duts || [];
+  } catch (e) {
+    $("dut-list").innerHTML = `<div class="empty">加载失败：${e.message}</div>`;
+    return;
+  }
+  renderDuts();
+}
+
+function renderDuts() {
+  const box = $("dut-list");
+  if (!S.duts.length) {
+    box.innerHTML = `<div class="empty">config/dut_profiles 下没有可用的 profile</div>`;
+    return;
+  }
+  box.innerHTML = S.duts.map((d) => {
+    const cls = ["dut"];
+    if (d.dut_id === S.dutId) cls.push("selected");
+    if (!d.enabled) cls.push("disabled");
+    const busy = d.busy
+      ? `<div class="busy">占用中：run ${d.active_run}（${d.active_status}）</div>` : "";
+    return `
+      <div class="${cls.join(" ")}" onclick="pickDut('${d.dut_id}')">
+        <div class="row1">
+          <span class="name">${d.name}</span>
+          <span class="id">${d.dut_id}</span>
+        </div>
+        <div class="ips">OS ${d.os_ip || "-"} · BMC ${d.bmc_ip || "-"} · 默认 ${d.suite || "-"}</div>
+        ${busy}
+      </div>`;
+  }).join("");
+}
+
+function pickDut(id) {
+  const d = S.duts.find((x) => x.dut_id === id);
+  if (!d) return;
+  if (!d.enabled) { toast(`${d.name} 已禁用，请在 profile 里 enabled: true`, "err"); return; }
+  S.dutId = id;
+  renderDuts();
+  if (d.suite) {
+    $("f-suite").value = d.suite;
+    onSuiteChange();
+  }
+}
+
+/* ---------------- Suite / 测试项 ---------------- */
+
+async function loadSuites() {
+  try {
+    const d = await api("/api/suites");
+    S.suites = d.suites || [];
+  } catch (e) {
+    S.suites = [];
+  }
+  $("f-suite").innerHTML = S.suites
+    .map((s) => `<option value="${s.suite}">${s.name}（${s.suite}）</option>`)
+    .join("");
+  if (S.suites.length) await onSuiteChange();
+}
+
+async function onSuiteChange() {
+  const suite = $("f-suite").value;
+  if (!suite) return;
+  $("test-list").innerHTML = `<div class="empty">加载中…</div>`;
+  try {
+    const d = await api(`/api/plan?suite=${encodeURIComponent(suite)}`);
+    S.plan = d.tests || [];
+    S.selected = new Set(S.plan.filter((t) => t.enabled).map((t) => t.test_id));
+    $("plan-hint").textContent =
+      `${d.total} 项，默认启用 ${d.enabled} 项；已选 ${S.selected.size} 项`;
+    renderPlan();
+  } catch (e) {
+    S.plan = [];
+    S.selected = new Set();
+    $("test-list").innerHTML = `<div class="empty">加载失败：${e.message}</div>`;
+    $("plan-hint").textContent = "加载失败";
+  }
+}
+
+function renderPlan() {
+  const box = $("test-list");
+  if (!S.plan.length) {
+    box.innerHTML = `<div class="empty">该套件没有测试项</div>`;
+    return;
+  }
+  box.innerHTML = S.plan.map((t, i) => `
+    <label class="test ${t.enabled ? "" : "inactive"}">
+      <input type="checkbox" ${S.selected.has(t.test_id) ? "checked" : ""}
+             onchange="toggleTest('${t.test_id}', this.checked)">
+      <span class="tid">${t.test_id}</span>
+      <span class="mod" title="${t.module}">${t.module}</span>
+      <span class="to">${t.timeout ?? "-"}s</span>
+    </label>`).join("");
+}
+
+function toggleTest(id, on) {
+  if (on) S.selected.add(id); else S.selected.delete(id);
+  $("plan-hint").textContent = `已选 ${S.selected.size} / ${S.plan.length} 项`;
+}
+
+function selectAll(onlyEnabled) {
+  if (onlyEnabled) {
+    S.selected = new Set(S.plan.filter((t) => t.enabled).map((t) => t.test_id));
+  } else {
+    S.selected = new Set();
+  }
+  renderPlan();
+  $("plan-hint").textContent = `已选 ${S.selected.size} / ${S.plan.length} 项`;
+}
+
+function onStageChange() {
+  const kk = $("f-kk").checked;
+  $("f-kkver").disabled = !kk;
+}
+
+function onSkipEnvChange() {
+  $("skipenv-hint").style.display = $("f-skipenv").checked ? "block" : "none";
+}
+
+/* ---------------- 提交 ---------------- */
+
+async function submitRun() {
+  if (!S.dutId) { toast("请先在左侧选择一台 DUT", "err"); return; }
+  const stages = [];
+  if ($("f-fct").checked) stages.push("fct");
+  if ($("f-kk").checked) stages.push("kk");
+  if (!stages.length) { toast("至少选择一个执行阶段", "err"); return; }
+
+  const testMode = $("f-mode").value;
+  const sn = $("f-sn").value.trim();
+  if (testMode === "formal" && !sn) {
+    toast("formal 模式必须填 SN，否则子进程会卡在扫码等待", "err");
+    return;
+  }
+
+  const enabledIds = S.plan.filter((t) => t.enabled).map((t) => t.test_id);
+  const allSelected = S.selected.size === enabledIds.length &&
+                      enabledIds.every((id) => S.selected.has(id));
+
+  const payload = {
+    dut_id: S.dutId,
+    suite: $("f-suite").value,
+    sn: sn,
+    test_mode: testMode,
+    stages: stages,
+    kk_version: stages.includes("kk") ? $("f-kkver").value : null,
+    test_ids: allSelected ? null : Array.from(S.selected),
+    operator: $("f-operator").value.trim() || null,
+    skip_env_check: $("f-skipenv").checked,
+  };
+
+  $("btn-submit").disabled = true;
+  try {
+    const r = await api("/api/runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast(`已提交 run ${r.run_id}（${payload.test_ids ? payload.test_ids.length + " 项" : "全部启用项"}）`, "ok");
+    S.runId = r.run_id;
+    await watchRun(r.run_id);
+    await loadDuts();
+    await loadHistory();
+  } catch (e) {
+    toast(e.status === 409 ? `该 DUT 被占用：${e.message}` : `提交失败：${e.message}`, "err");
+  } finally {
+    $("btn-submit").disabled = false;
+  }
+}
+
+/* ---------------- 运行详情 / 日志流 ---------------- */
+
+//: 首屏只渲染日志末尾这么多字节。KK 单阶段日志能到 5 MB+，
+//: 全量塞进 <pre> 会把浏览器卡死；需要全文时点"加载全部日志"。
+const TAIL_BYTES = 200 * 1024;
+
+async function watchRun(runId) {
+  S.runId = runId;
+  S.offset = 0;
+  closeStream();
+  $("log").textContent = "";
+  $("live-empty").style.display = "none";
+  $("live-body").style.display = "";
+
+  let run;
+  try {
+    run = await api(`/api/runs/${runId}`);
+  } catch (e) {
+    toast(`加载 run 失败：${e.message}`, "err");
+    return;
+  }
+  renderRun(run);
+
+  const pending = (run.stages_detail || []).find(
+    (s) => s.status !== "pass" && s.status !== "fail" && s.status !== "skipped" && s.status !== "stopped"
+  );
+  S.stage = (pending && pending.stage) || (run.stages || ["fct"])[0] || "fct";
+  await loadTailThenStream(runId, S.stage);
+}
+
+async function loadTailThenStream(runId, stage) {
+  closeStream();
+  S.stage = stage;
+  let startOffset = 0;
+  try {
+    const d = await api(
+      `/api/runs/${runId}/logs?stage=${encodeURIComponent(stage)}&offset=0&tail=${TAIL_BYTES}`
+    );
+    if (d.truncated) {
+      appendLog(
+        `---- 日志较大，仅显示最后 ${Math.round(TAIL_BYTES / 1024)} KB` +
+        `（完整文件：logs/runs/${runId}/${stage}.log，可点"加载全部日志"）----\n`
+      );
+      $("btn-full").style.display = "";
+      S.truncated = true;
+    } else {
+      $("btn-full").style.display = "none";
+      S.truncated = false;
+    }
+    appendLog(d.content || "");
+    startOffset = d.next_offset || 0;
+  } catch (e) {
+    appendLog(`[加载日志失败] ${e.message}\n`);
+  }
+  S.offset = startOffset;
+  startStream(runId, stage, startOffset);
+}
+
+async function loadFullLog() {
+  if (!S.runId) return;
+  const run = await api(`/api/runs/${S.runId}`);
+  const stage = S.stage;
+  closeStream();
+  $("log").textContent = "";
+  try {
+    const d = await api(`/api/runs/${S.runId}/logs?stage=${encodeURIComponent(stage)}&offset=0`);
+    appendLog(`---- 已加载完整日志（${d.next_offset} 字节；再点一次可从开头重读）----\n`);
+    appendLog(d.content || "");
+    S.offset = d.next_offset;
+    $("btn-full").style.display = "none";
+    S.truncated = false;
+  } catch (e) {
+    toast(`加载完整日志失败：${e.message}`, "err");
+    return;
+  }
+  if (run.status === "pending" || run.status === "running") {
+    startStream(S.runId, stage, S.offset);
+  }
+}
+
+function renderRun(run) {
+  $("r-id").textContent = run.id;
+  $("r-status").innerHTML = badge(run.status);
+  const skip = run.skip_env_check ? " · <span style=\"color:var(--warn)\">已跳过环境检查</span>" : "";
+  $("r-meta").innerHTML =
+    `${run.dut_id} · ${run.suite} · ${run.test_mode}`
+    + (run.exit_code != null ? ` · exit=${run.exit_code}` : "")
+    + skip;
+
+  $("r-stages").innerHTML = (run.stages_detail || []).map((s) => `
+    <div class="stage">
+      <div class="t">${s.stage} ${badge(s.status)}</div>
+      <div class="m">${s.exit_code == null ? "—" : "exit " + s.exit_code}${
+        s.started_at ? " · 开始 " + s.started_at.slice(11) : ""}</div>
+    </div>`).join("");
+
+  $("r-error").textContent = run.error_msg || "";
+
+  S.reports = run.reports || [];
+  $("btn-report").style.display = S.reports.length ? "" : "none";
+
+  const active = run.status === "pending" || run.status === "running";
+  $("btn-stop").disabled = !active;
+}
+
+function startStream(runId, stage, offset) {
+  closeStream();
+  S.offset = offset;
+  const url = `/api/runs/${runId}/stream?stage=${encodeURIComponent(stage)}&offset=${offset}`;
+  const es = new EventSource(url);
+  S.es = es;
+
+  es.onmessage = (ev) => {
+    try {
+      const d = JSON.parse(ev.data);
+      appendLog(d.content);
+      S.offset = d.next_offset;
+    } catch (e) { /* 忽略坏帧 */ }
+  };
+
+  es.addEventListener("finished", async (ev) => {
+    try {
+      const d = JSON.parse(ev.data);
+      S.reports = d.reports || [];
+      if (S.reports.length) $("btn-report").style.display = "";
+    } catch (e) { /* ignore */ }
+    closeStream();
+
+    const run = await api(`/api/runs/${runId}`);
+    renderRun(run);
+
+    // 还有下一段（fct 完接 kk）就继续推
+    const next = (run.stages_detail || []).find(
+      (s) => s.status === "pending" || s.status === "running"
+    );
+    if (next) {
+      appendLog(`\n---- 切换到 ${next.stage} 阶段 ----\n`);
+      S.stage = next.stage;
+      await loadTailThenStream(runId, next.stage);
+    } else {
+      appendLog(`\n---- 全部阶段结束：${run.status.toUpperCase()} ----\n`);
+      loadDuts();
+      loadHistory();
+    }
+  });
+
+  es.onerror = () => {
+    // EventSource 会自动重连；若任务已结束则不再重连
+    if (S.es === es && es.readyState === EventSource.CLOSED) {
+      appendLog("\n[日志流已关闭]\n");
+    }
+  };
+}
+
+function closeStream() {
+  if (S.es) {
+    try { S.es.close(); } catch (e) { /* ignore */ }
+    S.es = null;
+  }
+}
+
+function appendLog(text) {
+  if (!text) return;
+  const el = $("log");
+  const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+  el.textContent += text;
+  if (nearBottom) el.scrollTop = el.scrollHeight;
+}
+
+async function stopRun() {
+  if (!S.runId) return;
+  if (!confirm("确认停止这一轮测试？子进程会被强制终止。")) return;
+  try {
+    await api(`/api/runs/${S.runId}/stop`, { method: "POST" });
+    toast("已请求停止", "ok");
+  } catch (e) {
+    toast(`停止失败：${e.message}`, "err");
+  }
+}
+
+function openReport() {
+  if (!S.runId || !S.reports.length) return;
+  window.open(`/api/runs/${S.runId}/report?name=${encodeURIComponent(S.reports[0])}`, "_blank");
+}
+
+/* ---------------- 历史 ---------------- */
+
+async function loadHistory() {
+  try {
+    const d = await api("/api/runs?limit=8");
+    if (!d.runs.length) {
+      $("history").innerHTML = `<div class="empty">暂无记录</div>`;
+      return;
+    }
+    $("history").innerHTML = d.runs.map((r) => `
+      <div class="item" onclick="watchRun('${r.id}')">
+        <span class="rid">${r.id}</span>
+        <span style="flex:1">${r.dut_id}</span>
+        ${badge(r.status)}
+      </div>`).join("");
+  } catch (e) {
+    $("history").innerHTML = `<div class="empty">加载失败：${e.message}</div>`;
+  }
+}
+
+/* ---------------- 启动 ---------------- */
+
+init();
+setInterval(() => { if (!S.es) loadDuts(); }, 10000);
+
+// 支持从统计页跳转过来：/web/?run=<run_id> 直接打开该轮详情
+(function openFromQuery() {
+  const rid = new URLSearchParams(window.location.search).get("run");
+  if (rid) {
+    const t = setInterval(() => {
+      if (S.suites && S.suites.length) {         // 等列表初始化完再打开
+        clearInterval(t);
+        watchRun(rid);
+      }
+    }, 200);
+    setTimeout(() => clearInterval(t), 5000);
+  }
+})();

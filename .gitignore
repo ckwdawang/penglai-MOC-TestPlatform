@@ -1,0 +1,54 @@
+# ========== 运行产物 / 日志 ==========
+logs/
+*.log
+replay_pid*.log
+fail_items.txt
+
+# ========== 二进制资产 / 打包产物 ==========
+tools_rpms/
+dist/
+build/
+*.tar.gz
+*.zip
+*.rpm
+
+# ========== 生产数据（含真实 DUT / SN / 物料记录） ==========
+data/test.db
+data/test.db-wal
+data/test.db-shm
+data/api_env/
+data/sn_bind/
+data/material/
+data/runs/
+
+# ========== 真实环境配置（含明文密码，只提交 *.example.yaml） ==========
+.env
+config/env/*.yaml
+!config/env/*.example.yaml
+config/dut_pool.yaml
+!config/dut_pool.example.yaml
+
+# ========== Python ==========
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# ========== IDE / 系统 ==========
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+~$*
+
+# ========== 本地备份与工具目录（勿提交） ==========
+.git_backup_*/
+.doc_backup_*/
+.workbuddy/
+
+# ========== 脚本误生成的脏文件 ==========
+{v.get(*
+'

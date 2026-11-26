@@ -1,0 +1,14 @@
+# DUT profile：MOC1.5 测试台（J43）—— 当前唯一在线的机位
+#
+# 2026-10-29 现场确认：192.168.1.100 只有 MOC1.5 板卡在线。
+# MOC1.5 无独立 BMC，bmc_ip 留空；ipmitool 走本地通道。
+# 账号密码沿用 config/env/j43.yaml，不在这里重复填写。
+name: MOC1.5 测试台（J43，在线）
+env: j43
+suite: v1.5
+os_ip: 192.168.1.100
+bmc_ip: ""
+os_user: ""
+os_pass: ""
+enabled: true
+note: 现场唯一在线机位；同一时刻只能跑一个 run

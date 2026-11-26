@@ -1,0 +1,183 @@
+# ===== 配置模板：复制为 dut_pool.yaml 后填入真实 IP / 密码 =====
+# 真实 dut_pool.yaml 含明文密码，已被 .gitignore 排除
+
+# ============ 多DUT资源池配置 ============
+# 每个DUT独立配置 IP/密码/版本，支持 MOC 1.5 和 MOC 2.0 选择性测试
+# 用法: python run_multi.py
+
+duts:
+  dut-a:
+    name: "MOC2.0-Unit-01"
+    enabled: true
+    devices:
+      bmc: {host: "192.168.1.12", user: "root", pass: "<YOUR_PASSWORD>", serial_port: "ttyUSB0", serial_baud: "115200"}
+      os:  {host: "192.168.1.110", user: "root", pass: "<YOUR_PASSWORD>", serial_port: "ttyUSB1", serial_baud: "115200"}
+      pc:  {host: "192.168.1.10", user: "root", pass: "<YOUR_PASSWORD>"}
+    baseline:
+      bmc_expected_ip: "192.168.1.12"
+      bmc_pxe_ip: "192.168.1.252"
+      remote_os: "CentOS Linux"
+      os_ssd_poh_max: 1000
+      os_ssd_poh_max_750: 1000
+      os_cmd_timeout: 10
+      os_time_diff_max: 2000000000
+      iperf_server_ip: "192.168.1.10"
+      iperf_min_mbps: 900
+      os_usb3_read_iops_min: 900
+      os_usb3_write_iops_min: 15
+      os_usb2_read_iops_min: 900
+      os_usb2_write_iops_min: 15
+      dmesg_blacklist: ""
+      message_blacklist: ""
+      sel_blacklist: ""
+      alioem_sel_blacklist: ""
+      sel_whitelist: "bmc_boot_up, timestamp clock sync, acpi power state, bios_boot_up, drive present, button_pressed, transition to running, system event, log area reset, event logging disabled, microcontroller, asserted, fru write, operation log, command"
+      cpu_sn: ""
+      board_pn: ""
+      prod_pn: ""
+      prod_asset_tag: ""
+      fpga_sn: ""
+      fpga_bpn: ""
+      fpga_ppn: ""
+      os_disk_used_max: 90
+      os_net_min_up: 1
+      os_need_gateway: "true"
+    global_tools:
+      os_eeupdate64e_cmd: "eeupdate64e"
+      os_ifconfig_path: "/usr/sbin/ifconfig"
+      os_moc_i2c_st_dir: ""
+    kk:
+      local_dir: ""
+      remote_dir: "/home/kk/kingkong_3.6.34-48"
+
+  dut-b:
+    name: "MOC1.5-Unit-02"
+    enabled: true
+    devices:
+#      bmc: {host: "192.168.1.32", user: "root", pass: "<YOUR_PASSWORD>", serial_port: "ttyUSB0", serial_baud: "115200"}
+      os:  {host: "192.168.1.100", user: "root", pass: "<YOUR_PASSWORD>", serial_port: "ttyUSB1", serial_baud: "115200"}
+      pc:  {host: "192.168.1.10", user: "root", pass: "<YOUR_PASSWORD>"}
+    baseline:
+      bmc_expected_ip: "192.168.1.32"
+      bmc_pxe_ip: "192.168.1.252"
+      remote_os: "CentOS Linux"
+      os_ssd_poh_max: 1000
+      os_ssd_poh_max_750: 1000
+      os_cmd_timeout: 10
+      os_time_diff_max: 2000000000
+      iperf_server_ip: "192.168.1.10"
+      iperf_min_mbps: 900
+      os_usb3_read_iops_min: 900
+      os_usb3_write_iops_min: 15
+      os_usb2_read_iops_min: 900
+      os_usb2_write_iops_min: 15
+      dmesg_blacklist: ""
+      message_blacklist: ""
+      sel_blacklist: ""
+      alioem_sel_blacklist: ""
+      sel_whitelist: "bmc_boot_up, timestamp clock sync, acpi power state, bios_boot_up, drive present, button_pressed, transition to running, system event, log area reset, event logging disabled, microcontroller, asserted, fru write, operation log, command"
+      cpu_sn: ""
+      board_pn: ""
+      prod_pn: ""
+      prod_asset_tag: ""
+      fpga_sn: ""
+      fpga_bpn: ""
+      fpga_ppn: ""
+      os_disk_used_max: 90
+      os_net_min_up: 1
+      os_need_gateway: "true"
+    global_tools:
+      os_eeupdate64e_cmd: "eeupdate64e"
+      os_ifconfig_path: "/usr/sbin/ifconfig"
+      os_moc_i2c_st_dir: ""
+    kk:
+      local_dir: ""
+      remote_dir: "/home/kk/kingkong_3.6.34-48"
+
+  dut-c:
+    name: "MOC2.0-Unit-03"
+    enabled: false
+    devices:
+      bmc: {host: "192.168.1.42", user: "root", pass: "<YOUR_PASSWORD>", serial_port: "ttyUSB0", serial_baud: "115200"}
+      os:  {host: "192.168.1.140", user: "root", pass: "<YOUR_PASSWORD>", serial_port: "ttyUSB1", serial_baud: "115200"}
+      pc:  {host: "192.168.1.10", user: "root", pass: "<YOUR_PASSWORD>"}
+    baseline:
+      bmc_expected_ip: "192.168.1.42"
+      bmc_pxe_ip: "192.168.1.252"
+      remote_os: "CentOS Linux"
+      os_ssd_poh_max: 1000
+      os_ssd_poh_max_750: 1000
+      os_cmd_timeout: 10
+      os_time_diff_max: 2000000000
+      iperf_server_ip: "192.168.1.10"
+      iperf_min_mbps: 900
+      os_usb3_read_iops_min: 900
+      os_usb3_write_iops_min: 15
+      os_usb2_read_iops_min: 900
+      os_usb2_write_iops_min: 15
+      dmesg_blacklist: ""
+      message_blacklist: ""
+      sel_blacklist: ""
+      alioem_sel_blacklist: ""
+      sel_whitelist: "bmc_boot_up, timestamp clock sync, acpi power state, bios_boot_up, drive present, button_pressed, transition to running, system event, log area reset, event logging disabled, microcontroller, asserted, fru write, operation log, command"
+      cpu_sn: ""
+      board_pn: ""
+      prod_pn: ""
+      prod_asset_tag: ""
+      fpga_sn: ""
+      fpga_bpn: ""
+      fpga_ppn: ""
+      os_disk_used_max: 90
+      os_net_min_up: 1
+      os_need_gateway: "true"
+    global_tools:
+      os_eeupdate64e_cmd: "eeupdate64e"
+      os_ifconfig_path: "/usr/sbin/ifconfig"
+      os_moc_i2c_st_dir: ""
+    kk:
+      local_dir: ""
+      remote_dir: "/home/kk/kingkong_3.6.34-48"
+
+  dut-d:
+    name: "MOC2.0-Unit-04"
+    enabled: false
+    devices:
+      bmc: {host: "192.168.1.52", user: "root", pass: "<YOUR_PASSWORD>", serial_port: "ttyUSB0", serial_baud: "115200"}
+      os:  {host: "192.168.1.150", user: "root", pass: "<YOUR_PASSWORD>", serial_port: "ttyUSB1", serial_baud: "115200"}
+      pc:  {host: "192.168.1.10", user: "root", pass: "<YOUR_PASSWORD>"}
+    baseline:
+      bmc_expected_ip: "192.168.1.52"
+      bmc_pxe_ip: "192.168.1.252"
+      remote_os: "CentOS Linux"
+      os_ssd_poh_max: 1000
+      os_ssd_poh_max_750: 1000
+      os_cmd_timeout: 10
+      os_time_diff_max: 2000000000
+      iperf_server_ip: "192.168.1.10"
+      iperf_min_mbps: 900
+      os_usb3_read_iops_min: 900
+      os_usb3_write_iops_min: 15
+      os_usb2_read_iops_min: 900
+      os_usb2_write_iops_min: 15
+      dmesg_blacklist: ""
+      message_blacklist: ""
+      sel_blacklist: ""
+      alioem_sel_blacklist: ""
+      sel_whitelist: "bmc_boot_up, timestamp clock sync, acpi power state, bios_boot_up, drive present, button_pressed, transition to running, system event, log area reset, event logging disabled, microcontroller, asserted, fru write, operation log, command"
+      cpu_sn: ""
+      board_pn: ""
+      prod_pn: ""
+      prod_asset_tag: ""
+      fpga_sn: ""
+      fpga_bpn: ""
+      fpga_ppn: ""
+      os_disk_used_max: 90
+      os_net_min_up: 1
+      os_need_gateway: "true"
+    global_tools:
+      os_eeupdate64e_cmd: "eeupdate64e"
+      os_ifconfig_path: "/usr/sbin/ifconfig"
+      os_moc_i2c_st_dir: ""
+    kk:
+      local_dir: ""
+      remote_dir: "/home/kk/kingkong_3.6.34-48"

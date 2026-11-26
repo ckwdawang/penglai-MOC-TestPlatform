@@ -1,0 +1,7 @@
+# API 服务依赖（与平台主链 requirements.txt 分离，互不影响）
+# 平台主链仍需 pyyaml / paramiko，这里显式列出以保证容器内自足
+fastapi>=0.110,<1.0
+uvicorn[standard]>=0.27,<1.0
+pydantic>=2.0,<3.0
+pyyaml>=5.4
+paramiko>=2.7

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MOC Test Platform - Monitor</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.0/socket.io.js"></script>
+</head>
+<body>
+    <div class="header">
+        <h1>MOC Multi-DUT Test Platform</h1>
+        <div class="header-info">
+            <span id="clock"></span>
+        </div>
+    </div>
+
+    <div class="controls">
+        <div class="control-group">
+            <label>Test Mode:</label>
+            <select id="mode-select">
+                <option value="fct">FCT</option>
+                <option value="kk">KK</option>
+                <option value="both">FCT + KK</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>Suite:</label>
+            <select id="suite-select">
+                <option value="">Auto</option>
+                <option value="v1.5">MOC 1.5</option>
+                <option value="v2.0">MOC 2.0</option>
+            </select>
+        </div>
+        <button class="btn btn-start" onclick="submitSelected()">Start Selected</button>
+        <button class="btn btn-stop" onclick="stopAll()">Stop All</button>
+    </div>
+
+    <div id="dut-container"></div>
+
+    <div class="summary" id="summary">
+        <span>Total: <strong id="sum-total">0</strong></span>
+        <span class="running">Running: <strong id="sum-running">0</strong></span>
+        <span class="pass">Pass: <strong id="sum-pass">0</strong></span>
+        <span class="fail">Fail: <strong id="sum-fail">0</strong></span>
+    </div>
+
+    <script>
+        const socket = io();
+        let dutData = {};
+
+        function formatTime(seconds) {
+            const h = Math.floor(seconds / 3600);
+            const m = Math.floor((seconds % 3600) / 60);
+            const s = seconds % 60;
+            if (h > 0) return `${h}h ${m}m ${s}s`;
+            if (m > 0) return `${m}m ${s}s`;
+            return `${s}s`;
+        }
+
+        function statusClass(status) {
+            switch(status) {
+                case 'running': return 'status-running';
+                case 'done': return 'status-done';
+                case 'error': return 'status-error';
+                case 'stopped': return 'status-stopped';
+                default: return 'status-idle';
+            }
+        }
+
+        function resultClass(result) {
+            if (result === 'PASS') return 'result-pass';
+            if (result === 'FAIL') return 'result-fail';
+            return '';
+        }
+
+        function renderDUT(dutId, info) {
+            const task = info.task;
+            const checked = dutData[dutId] ? dutData[dutId].selected : false;
+            let taskHtml = '';
+            if (task) {
+                const pct = task.progress || 0;
+                taskHtml = `
+                    <div class="task-info">
+                        <div class="task-header">
+                            <span class="task-mode">${task.mode.toUpperCase()}</span>
+                            <span class="task-suite">${task.suite}</span>
+                            <span class="${statusClass(task.status)}">${task.status.toUpperCase()}</span>
+                            <span class="${resultClass(task.result)}">${task.result || '-'}</span>
+                        </div>
+                        <div class="progress-bar">
+                            <div class="progress-fill" style="width:${pct}%"></div>
+                        </div>
+                        <div class="task-details">
+                            <span>Current: ${task.current_test || '-'}</span>
+                            <span>Elapsed: ${formatTime(task.elapsed || 0)}</span>
+                            <span>PASS: ${task.pass_count || 0}</span>
+                            <span>FAIL: ${task.fail_count || 0}</span>
+                        </div>
+                        ${task.error_msg ? `<div class="error-msg">${task.error_msg.substring(0, 200)}</div>` : ''}
+                    </div>
+                `;
+            } else {
+                taskHtml = '<div class="task-info idle">No task assigned</div>';
+            }
+
+            return `
+                <div class="dut-card" id="card-${dutId}">
+                    <div class="dut-header">
+                        <input type="checkbox" class="dut-checkbox" id="chk-${dutId}"
+                            ${checked ? 'checked' : ''}
+                            onchange="toggleDUT('${dutId}', this.checked)">
+                        <span class="dut-name">${info.name}</span>
+                        <span class="dut-id">${dutId}</span>
+                        ${task ? `<button class="btn btn-sm btn-stop" onclick="stopDUT('${dutId}')">Stop</button>` : ''}
+                    </div>
+                    <div class="dut-ips">
+                        <span>BMC: ${info.bmc_ip}</span>
+                        <span>OS: ${info.os_ip}</span>
+                    </div>
+                    ${taskHtml}
+                </div>
+            `;
+        }
+
+        function updateDashboard(status) {
+            const container = document.getElementById('dut-container');
+            let html = '';
+            let total = 0, running = 0, passCount = 0, failCount = 0;
+
+            for (const [dutId, info] of Object.entries(status)) {
+                html += renderDUT(dutId, info);
+                total++;
+                if (info.task) {
+                    if (info.task.status === 'running') running++;
+                    passCount += info.task.pass_count || 0;
+                    failCount += info.task.fail_count || 0;
+                }
+            }
+            container.innerHTML = html;
+
+            document.getElementById('sum-total').textContent = total;
+            document.getElementById('sum-running').textContent = running;
+            document.getElementById('sum-pass').textContent = passCount;
+            document.getElementById('sum-fail').textContent = failCount;
+        }
+
+        socket.on('status_update', function(data) {
+            updateDashboard(data);
+        });
+
+        function toggleDUT(dutId, selected) {
+            if (!dutData[dutId]) dutData[dutId] = {};
+            dutData[dutId].selected = selected;
+        }
+
+        function getSelectedDUTs() {
+            const duts = [];
+            document.querySelectorAll('.dut-checkbox:checked').forEach(cb => {
+                duts.push(cb.id.replace('chk-', ''));
+            });
+            return duts;
+        }
+
+        function submitSelected() {
+            const duts = getSelectedDUTs();
+            if (duts.length === 0) {
+                alert('Please select at least one DUT');
+                return;
+            }
+            const mode = document.getElementById('mode-select').value;
+            const suite = document.getElementById('suite-select').value;
+            fetch('/api/submit', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({duts, mode, suite: suite || null})
+            }).then(r => r.json()).then(data => {
+                console.log('Submit result:', data);
+            });
+        }
+
+        function stopDUT(dutId) {
+            fetch(`/api/stop/${dutId}`, {method: 'POST'});
+        }
+
+        function stopAll() {
+            if (confirm('Stop all running tasks?')) {
+                fetch('/api/stop_all', {method: 'POST'});
+            }
+        }
+
+        // Clock
+        setInterval(() => {
+            document.getElementById('clock').textContent = new Date().toLocaleString();
+        }, 1000);
+
+        // Initial load
+        fetch('/api/status').then(r => r.json()).then(data => {
+            updateDashboard(data);
+        });
+    </script>
+</body>
+</html>

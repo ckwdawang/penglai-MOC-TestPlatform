@@ -1,0 +1,13 @@
+# DUT profile：MOC2.0 备用机位
+#
+# 2026-10-29 探测：192.168.1.110:22 不可达（timeout），机位未上线，先禁用。
+# 上线后把 enabled 改回 true，并核对一次 os_ip 是否仍是 .110。
+name: MOC 备用机位（离线）
+env: dev
+suite: v2.0
+os_ip:
+bmc_ip:
+os_user: ""
+os_pass: ""
+enabled: true
+note: 2026-10-29 探测不可达；上线后需重新核对 IP 与 BMC

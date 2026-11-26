@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登录 · MOC 测试平台</title>
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+
+<div class="login-wrap">
+  <form class="login-card" id="login-form" autocomplete="on">
+    <h1>MOC 测试平台</h1>
+    <p class="muted" style="margin:0 0 16px">联系管理员获取账号信息</p>
+
+    <div class="field">
+      <label for="u">用户名</label>
+      <input type="text" id="u" name="username" autocomplete="username" autofocus>
+    </div>
+    <div class="field">
+      <label for="p">密码</label>
+      <input type="password" id="p" name="password" autocomplete="current-password">
+    </div>
+
+    <button class="primary" type="submit" id="btn" style="width:100%;margin-top:6px">登录</button>
+
+    <div id="msg" class="login-msg"></div>
+    <div class="muted" style="font-size:11px;margin-top:14px">
+      未注册账号请联系管理员创建
+    </div>
+  </form>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+function showMsg(text, kind) {
+  const el = $("msg");
+  el.textContent = text || "";
+  el.className = "login-msg " + (kind || "");
+}
+
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const username = $("u").value.trim();
+  const password = $("p").value;
+  if (!username || !password) { showMsg("请输入用户名和密码", "err"); return; }
+
+  $("btn").disabled = true;
+  showMsg("登录中…", "");
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const d = (body && body.detail) || {};
+      showMsg(d.message || `登录失败（HTTP ${res.status}）`, "err");
+      $("btn").disabled = false;
+      return;
+    }
+    const target = new URLSearchParams(location.search).get("next") || "/web/";
+    location.replace(target);
+  } catch (err) {
+    showMsg("无法连接服务：" + err.message, "err");
+    $("btn").disabled = false;
+  }
+});
+
+// 已登录则直接进主页面
+fetch("/api/auth/me").then((r) => {
+  if (r.ok) location.replace("/web/");
+}).catch(() => {});
+</script>
+
+</body>
+</html>

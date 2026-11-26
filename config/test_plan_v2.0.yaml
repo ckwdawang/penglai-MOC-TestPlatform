@@ -1,0 +1,99 @@
+# FCT1 测试计划 — MOC V2.0
+# 注: fail_continue=true 表示失败继续
+tests:
+  # ========== TEST_SET 4: FLASH_CPU_MAC ==========
+  - {id: "4-1", module: I2C_Scan_Test, enable: true, timeout: 11, retry: 0, fail_continue: true, parallel: false}
+##  - {id: "4-2", module: Update_CPU_MAC, enable: true, timeout: 30, retry: 0, fail_continue: true, parallel: false}
+##  - {id: "4-3", module: CHECK_MAC_FOR_CPU, enable: true, timeout: 20, retry: 0, fail_continue: true, parallel: false}
+##  - {id: "4-4", module: FRU_PROGRAM, enable: true, timeout: 42, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== TEST_SET 5: PRE_SETUP_FCT ==========
+##  - {id: "5-1", module: Mega_Console_bmc, enable: true, timeout: 20, retry: 0, fail_continue: true, parallel: false}
+##  - {id: "5-2", module: PING_PXE_IP, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+##  - {id: "5-3", module: Console_cpu, enable: true, timeout: 360, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== TEST_SET 7: CHECK_SSD_Power_On_Hours (Power_On_Hours <= 750) ==========
+  - {id: "7-1", module: CHECK_SSD_Power_On_Hours_750, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+
+
+#  # ========== TEST_SET 10: USB_CHECK ==========
+  - {id: "10-1", module: USB3_0_CHECK, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+##  - {id: "10-2", module: USB2_0_CHECK, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== TEST_SET 11: CHECK_LED ==========
+  # 11-1/11-2 带 confirm 字段: 用例 PASS 后弹出人工确认框(无限等待),
+  # YES -> PASS, NO/关闭 -> FAIL; 命令本身失败则不弹窗直接 FAIL
+  - id: "11-1"
+    module: LED_POWER_ON
+    enable: true
+    timeout: 20
+    retry: 0
+    fail_continue: true
+    parallel: false
+    confirm:
+      title: "Tester确认MOC卡健康指数灯为红灯"
+      message: "开启LED后，请确认MOC卡健康指数灯是否为红灯闪烁。\nYES=正常(PASS) / NO=异常(FAIL)"
+  - id: "11-2"
+    module: LED_POWER_OFF
+    enable: true
+    timeout: 20
+    retry: 0
+    fail_continue: true
+    parallel: false
+    confirm:
+      title: "Tester确认MOC卡健康指数灯为绿灯"
+      message: "关闭LED后，请确认MOC卡健康指数灯是否为绿灯闪烁。\nYES=正常(PASS) / NO=异常(FAIL)"
+
+#  # ========== TEST_SET 12: RTC_SET ==========
+  - {id: "12-1", module: RTC_CLOCK_SET_Mega, enable: true, timeout: 20, retry: 0, fail_continue: true, parallel: false}
+  - {id: "12-2", module: RTC_CLOCK_CHECK, enable: true, timeout: 20, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== TEST_SET 13: FW_CHECK ==========
+  - {id: "13-1", module: FW_VERSION_CHECK, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+  - {id: "13-2", module: CHECK_USER_LIST, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+  - {id: "13-3", module: CHECK_IPMI_INFO, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+##  - {id: "13-4", module: SPS_FW_CHECK, enable: true, timeout: 11, retry: 0, fail_continue: true, parallel: false}
+  - {id: "13-5", module: SSD_FW_CHECK, enable: true, timeout: 30, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== TEST_SET 14: FRU_PROG_AND_CHECK ==========
+  - {id: "14-1", module: UPDATE_BOARD_MFG_DATE, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+##  - {id: "14-2", module: FRU_PROGRAM, enable: true, timeout: 42, retry: 0, fail_continue: true, parallel: false}
+  - {id: "14-3", module: FRU_CHECK, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== TEST_SET 15: CONFIG_CHECK ==========
+#  - {id: "15-1", module: Copy_KK_To_Mega, enable: true, timeout: 95, retry: 0, fail_continue: true, parallel: false}
+  - {id: "15-2", module: BMC_CPU_CHECK, enable: true, timeout: 6, retry: 0, fail_continue: true, parallel: false}
+  - {id: "15-3", module: BMC_MEM_CHECK, enable: true, timeout: 6, retry: 0, fail_continue: true, parallel: false}
+  - {id: "15-4", module: RTC_CHECK_Mega, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+  - {id: "15-5", module: CPU_CHECK, enable: true, timeout: 20, retry: 0, fail_continue: true, parallel: false}
+  - {id: "15-6", module: MEMORY_CHECK, enable: true, timeout: 12, retry: 0, fail_continue: true, parallel: false}
+  - {id: "15-7", module: SENSOR_TEMP_CHECK, enable: true, timeout: 12, retry: 0, fail_continue: true, parallel: false}
+  - {id: "15-8", module: FPGA_Chip_ID_Check, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+  - {id: "15-9", module: READ_WRITE_EEPROM_Mega, enable: true, timeout: 14, retry: 0, fail_continue: true, parallel: false}
+
+#  # ========== TEST_SET 16: PCI_TEST ==========
+  - {id: "16-1", module: SCAN_PCI_DEVICE_Mega_OS, enable: true, timeout: 14, retry: 0, fail_continue: true, parallel: false}
+
+#  # ========== TEST_SET 17: Iperf ==========
+#  - {id: "17-1", module: Iperf_on_pc, enable: true, timeout: 18, retry: 0, fail_continue: true, parallel: false}
+  - {id: "17-2", module: IPERF_TEST_Mega_switch_port, enable: true, timeout: 20, retry: 0, fail_continue: true, parallel: false}
+
+#  # ========== TEST_SET 18: USB_TEST ==========
+  - {id: "18-1", module: USB3_0_TEST, enable: true, timeout: 50, retry: 0, fail_continue: true, parallel: false}
+##  - {id: "18-2", module: USB2_0_TEST, enable: true, timeout: 25, retry: 0, fail_continue: true, parallel: false}
+
+#  # ========== TEST_SET 19: STATUS_CHECK ==========
+  - {id: "19-1", module: BMC_DMESG_CHECK, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+  - {id: "19-2", module: BMC_MESSAGE_CHECK, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+  - {id: "19-3", module: BMC_SEL_INFO_CHECK, enable: true, timeout: 12, retry: 0, fail_continue: true, parallel: false}
+  - {id: "19-5", module: OS_DMESG_CHECK, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+  - {id: "19-6", module: OS_MESSAGE_CHECK, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+  - {id: "19-7", module: OS_SEL_INFO_CHECK, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== TEST_SET 20: LOG_CLEAR ==========
+  - {id: "20-1", module: LINUX_EXEC_DMESG_CLEAR, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+  - {id: "20-2", module: LINUX_EXEC_SEL_CLEAR, enable: true, timeout: 12, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== TEST_SET 21: CHECK_SSD_Power_On_Hours (Power_On_Hours <= 800) ==========
+  - {id: "21-1", module: CHECK_SSD_Power_On_Hours, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+

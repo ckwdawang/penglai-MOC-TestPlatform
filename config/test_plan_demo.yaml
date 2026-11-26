@@ -1,0 +1,31 @@
+# 演示测试计划（DEMO）— 不连接任何真实 DUT
+#
+# 用途：本地演示平台的完整链路（用例调度 / 实时日志 / 四种结果 / 报告 / 统计 / 对比 / 重跑）
+# 归属：只被 config/suites/demo.yaml 引用，**不进入** test_plan_v1.5.yaml / test_plan_v2.0.yaml
+#
+# 字段含义与正式 plan 一致：
+#   enable        是否执行
+#   timeout       单项超时（秒）
+#   retry         失败重试次数（演示里保持 0，便于稳定复现）
+#   fail_continue 失败后是否继续后续项
+#   parallel      是否与相邻的 parallel 项组成并行组
+
+tests:
+  # ========== 基础结果演示 ==========
+  - {id: "D-1", module: DEMO_PASS,    enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+  - {id: "D-2", module: DEMO_FAIL,    enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+  - {id: "D-3", module: DEMO_SKIP,    enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+  - {id: "D-4", module: DEMO_ERROR,   enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 实时日志 / 中止能力演示（约 12s）==========
+  - {id: "D-5", module: DEMO_SLOW,    enable: true, timeout: 20, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 中文与 ANSI 控制符展示 ==========
+  - {id: "D-6", module: DEMO_CHINESE, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 重跑 / 两轮对比演示（奇数次 FAIL，偶数次 PASS）==========
+  - {id: "D-7", module: DEMO_FLAKY,   enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 并行组演示（两项同时跑，总耗时约 4s 而不是 8s）==========
+  - {id: "D-8", module: DEMO_PARALLEL_A, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: true}
+  - {id: "D-9", module: DEMO_PARALLEL_B, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: true}

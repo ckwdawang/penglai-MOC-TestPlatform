@@ -1,0 +1,10 @@
+# DEMO 演示套件 — 不连接真实设备
+#
+# 与 v1.5 / v2.0 完全隔离：独立的 testplan、独立的用例目录、独立的 env。
+# 在 web 上选择「待测机 = DEMO 演示机位」时会引用本套件。
+name: DEMO 演示
+version: "demo"
+env: demo
+test_plan: test_plan_demo.yaml
+testcase_dir: DEMO_FCT
+description: 演示用（9 项 / 不连真实 DUT）

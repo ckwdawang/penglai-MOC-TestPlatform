@@ -1,0 +1,33 @@
+# 运行数据与日志不进镜像（DB 里可能含真实 DUT/SN 记录）
+logs/
+data/
+dist/
+*.db
+*.db-wal
+*.db-shm
+.env
+
+# 版本库与本地环境
+.git/
+.gitignore
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.idea/
+.vscode/
+
+# 文档备份与临时分析脚本
+.doc_backup_*/
+*.bak
+replay_*.log
+temp_analyze.py
+~$*
+
+# 大体积离线包（DUT 环境 RPM 由独立流程分发，API 服务不需要）
+tools_rpms/*.rpm
+tools_rpms/cache/
+tools_rpms/fct-env.tar.gz
+
+# 维修手册截图占位
+docs/images/

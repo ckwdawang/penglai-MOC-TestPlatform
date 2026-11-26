@@ -1,0 +1,6 @@
+pyyaml
+paramiko
+# func-timeout 已弃用(2026-08-27 起用例超时改为子进程 join+terminate,不再依赖 SIGALRM)
+# 多DUT监控面板依赖
+flask>=2.0
+flask-socketio>=5.0

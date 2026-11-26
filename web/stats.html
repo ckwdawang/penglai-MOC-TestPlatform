@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MOC 测试平台 · 统计</title>
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+
+<header>
+  <h1>MOC 测试平台 · 统计</h1>
+  <span class="meta">
+    <span class="hdr-user" id="who"></span>
+    <a class="link" href="/web/">← 返回测试页</a>
+    <a class="link" href="#" onclick="logout();return false;">退出</a>
+  </span>
+</header>
+
+<div id="toast"></div>
+
+<main class="layout" style="grid-template-columns:minmax(0,1fr)">
+
+  <section class="panel">
+    <div class="toolbar">
+      <strong>测试项失败率</strong>
+      <span class="hint" id="item-hint">加载中…</span>
+      <span class="spacer"></span>
+      <label class="muted" for="f-dut">DUT</label>
+      <select id="f-dut" style="width:auto" onchange="loadStats()"></select>
+      <label class="muted" for="f-days">范围</label>
+      <select id="f-days" style="width:auto" onchange="loadStats()">
+        <option value="7">最近 7 天</option>
+        <option value="30">最近 30 天</option>
+        <option value="90" selected>最近 90 天</option>
+        <option value="0">全部</option>
+      </select>
+      <button onclick="loadStats()">刷新</button>
+    </div>
+
+    <div class="wrap-scroll">
+      <table class="grid">
+        <thead>
+          <tr>
+            <th>ID</th><th>套件</th><th>模块</th>
+            <th class="num">跑过</th><th class="num">PASS</th><th class="num">FAIL</th><th class="num">SKIP</th>
+            <th class="num">失败率</th><th>最近</th>
+          </tr>
+        </thead>
+        <tbody id="item-body">
+          <tr><td colspan="9" class="muted">加载中…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="hint" style="margin-top:8px">
+      按 FAIL 次数降序。失败率 ≥50% 标红，&gt;0 标橙。点「最近」那一轮的 run id 可直接跳到该轮日志。
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="toolbar">
+      <strong>两轮对比</strong>
+      <span class="hint" id="cmp-hint">选择两轮后自动对比</span>
+      <span class="spacer"></span>
+      <label class="muted" for="f-a">基准</label>
+      <select id="f-a" style="width:auto" onchange="loadCompare()"></select>
+      <label class="muted" for="f-b">对比</label>
+      <select id="f-b" style="width:auto" onchange="loadCompare()"></select>
+      <label class="muted" style="display:flex;gap:5px;align-items:center">
+        <input type="checkbox" id="f-all" onchange="renderCompare()"> 显示未变化项
+      </label>
+    </div>
+
+    <div id="cmp-summary" class="hint" style="margin-bottom:8px"></div>
+
+    <div class="wrap-scroll">
+      <table class="grid">
+        <thead>
+          <tr>
+            <th>ID</th><th>模块</th><th>基准</th><th>对比</th><th>变化</th><th>对比轮说明</th>
+          </tr>
+        </thead>
+        <tbody id="cmp-body">
+          <tr><td colspan="6" class="muted">先选择两轮</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<script src="/web/stats.js"></script>
+</body>
+</html>

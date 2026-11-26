@@ -1,0 +1,7 @@
+# MOC V1.5 测试套件 — J43 MOC 1.5 (Atom C3958)
+name: MOC V1.5
+version: "1.5"
+env: j43
+test_plan: test_plan_v1.5.yaml
+testcase_dir: MOC1_5_FCT
+description: J43 MOC 1.5 FCT 测试(19 项启用 / 26 个用例文件)

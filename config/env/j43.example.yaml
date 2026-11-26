@@ -1,0 +1,44 @@
+# ===== 配置模板：复制为 j43.yaml 后填入真实 IP / 账号 / 密码 =====
+# 真实 j43.yaml 含明文密码，已被 .gitignore 排除，不会提交
+
+# ============ J43 MOC 1.5 设备配置 ============
+# AliMoC02 MOC 1.5 设备: Atom C3958, CentOS 7.2, 无独立 BMC, 无 MOC 卡 IE 口
+# 仅 OS 一台设备: 环境检查/测试只连 OS; 无 BMC 字段语义(bmc 指向 DUT 自身)
+devices:
+  os:                           # DUT(MOC 设备本身, MOC1.5 唯一连接目标)
+    host: "192.168.1.100"
+    user: "root"
+    pass: "<YOUR_PASSWORD>"
+  bmc:                          # 无独立 BMC,指向 DUT 自身(仅为兼容旧字段, v1.5 检查不连)
+    host: ""
+    user: ""
+    pass: "<YOUR_PASSWORD>"
+  pc:                           # 测试主机(临时由本机代替)
+    host: "192.168.1.10"
+    user: "Administrator"
+    pass: "<YOUR_PASSWORD>"
+    local: true                 # 本机直接执行,无需 SSH
+
+# ============ 基线/期望值 ============
+baseline:
+  os_cmd_timeout: 10
+  iperf_server_ip: "192.168.1.10"
+  iperf_min_mbps: 900
+  moc_ie_host: ""               # J43 无 MOC 卡 IE 口(探测确认)
+  moc_bmc_host: ""              # J43 无独立 BMC(探测确认)
+  eeupdate64e_path: "/usr/bin/eeupdate64e"
+  blacklist_words: "error, failed, failure, critical, panic, oops, exception, assert, fatal, bug"
+  sel_whitelist: "bmc_boot_up, timestamp clock sync, acpi power state, bios_boot_up, drive present, button_pressed, transition to running, system event, log area reset, event logging disabled, microcontroller"
+  cpu_temp_max: 90
+  cpu_temp_min: 10
+  fpga_temp_max: 90
+  fpga_temp_min: 10
+  dimm0_temp_max: 90
+  dimm0_temp_min: 10
+  dimm1_temp_max: 90
+  dimm1_temp_min: 10
+
+# ============ 工具/命令路径 ============
+global_tools:
+  ipmitool_path: "ipmitool"
+  eeupdate64e_cmd: "eeupdate64e"

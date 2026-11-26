@@ -1,0 +1,62 @@
+# FCT1 测试计划 — J43 MOC 1.5
+# 注: fail_continue=true 表示失败继续
+
+tests:
+  # ========== 1. SCAN_PCI_DEVICE_SERVER_OS ==========
+  - {id: "1", module: SCAN_PCI_DEVICE_SERVER_OS, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 2. LINUX_EXEC_SEL_CLEAR ==========
+  - {id: "2", module: LINUX_EXEC_SEL_CLEAR, enable: true, timeout: 12, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 3. RTC_CLOCK_SET_MOC ==========
+  - {id: "3", module: RTC_CLOCK_SET_MOC, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 4. VPD_CHECK_FOR_CPU_BOARD ==========
+  - {id: "4", module: VPD_CHECK_FOR_CPU_BOARD, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 5. VPD_CHECK_FOR_FPGA_BOARD ==========
+  - {id: "5", module: VPD_CHECK_FOR_FPGA_BOARD, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 6. SET_MFG_DATE ==========
+  - {id: "6", module: SET_MFG_DATE, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 7. CHECK_MAC_OVER_IE_LAN ==========
+  - {id: "7", module: CHECK_MAC_OVER_IE_LAN, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 8. DMESG_CHECK ==========
+  - {id: "8", module: DMESG_CHECK, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 9. SEL_INFO_CHECK_MOC ==========
+  - {id: "9", module: SEL_INFO_CHECK_MOC, enable: true, timeout: 12, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 10. SDR_DUMP_MOC ==========
+  - {id: "10", module: SDR_DUMP_MOC, enable: true, timeout: 12, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 11. LINUX_EXEC_DMESG_CLEAR ==========
+  - {id: "11", module: LINUX_EXEC_DMESG_CLEAR, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 12. Power_cable_check ==========
+  - {id: "12", module: Power_cable_check, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 13. LED_Blink_check ==========
+  - {id: "13", module: LED_Blink_check, enable: true, timeout: 10, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 14. FPGA_IMAGE_CHECK_MOC ==========
+  - {id: "14", module: FPGA_IMAGE_CHECK_MOC, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 15. IE_SEND_TEMP_TO_CPLD ==========
+  - {id: "15", module: IE_SEND_TEMP_TO_CPLD, enable: true, timeout: 12, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 16. IPERF_SERVER ==========
+  - {id: "16", module: IPERF_SERVER, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 17. IPERF_TEST_MOC ==========
+  - {id: "17", module: IPERF_TEST_MOC, enable: true, timeout: 30, retry: 0, fail_continue: true, parallel: false}
+
+
+
+  # ========== 18. CHECK_POWER_OFF_MOC ==========
+  - {id: "18", module: CHECK_POWER_OFF_MOC, enable: true, timeout: 20, retry: 0, fail_continue: true, parallel: false}
+
+  # ========== 19. CHECK_RUN_RESULT_FOR_SERVER_PCIE_TEST ==========
+  - {id: "19", module: CHECK_RUN_RESULT_FOR_SERVER_PCIE_TEST, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}

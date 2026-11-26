@@ -1,0 +1,30 @@
+# ============ Kingkong 测试配置(由 run_test.py 使用)============
+# DUT 即被测机器的 OS 连接信息;不配置时自动复用 config/env/dev.yaml 的 ssh_oshost/ssh_osuser/ssh_ospass
+kk_host: ""            # DUT OS IP(留空 = dev.yaml 的 ssh_oshost)
+kk_user: ""            # 留空 = dev.yaml 的 ssh_osuser
+kk_password: ""        # 留空 = dev.yaml 的 ssh_ospass
+
+# ============ KK 版本选择 ============
+# moc20 = MOC 2.0 全量测试 (kingkong_3.6.34-48 + testcase_full.yaml, 默认)
+# moc15 = MOC 1.5 测试 (kingkong_3.6.34-48 + testcase_J43_moc15.yaml)
+# 也可通过命令行 --kk-version moc15 / --kk-version moc20 覆盖
+kk_version: "moc20"
+
+# ============ MOC 2.0 包 (默认) ============
+kk_remote_dir: "/home/kk/kingkong_3.6.34-48"
+kk_start_cmd: "setsid nohup python kk.pyc -m default -t default -c testcase/testcase_full.yaml > kkout 2>&1 < /dev/null &"
+
+# ============ MOC 1.5 包 ============
+kk_remote_dir_moc15: "/home/kk/kingkong_3.6.34-48"
+kk_start_cmd_moc15: "setsid nohup python kk.pyc -m default -t default -c testcase/testcase_J43_moc15.yaml > kkout 2>&1 < /dev/null &"
+
+# 本地 kingkong 包目录(Windows 路径,部署菜单 "6" 使用)
+# 留空 = 不从平台上传; KK 离线包由人工直接加载到 DUT 的 /home/kk 下
+kk_local_dir: ""
+
+# 检测到 DUT 缺包时是否自动打包上传部署(true=自动, false=提示后退出; kk_local_dir 为空时不生效)
+kk_auto_deploy: false
+
+# 轮询参数
+kk_poll_interval: 60      # 轮询间隔(秒)
+kk_max_wait_hours: 48     # 最大等待时长(小时),超时判定为超时失败

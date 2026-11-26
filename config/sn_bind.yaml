@@ -1,0 +1,36 @@
+# ==================== SN 扫码绑定 & 物料生成配置 ====================
+# 扫码枪: 键盘模拟型(USB 即插即用, 扫描后相当于键盘输入+回车), 无需额外依赖
+# 测试模式: --test-mode 命令行参数优先, 未指定时使用 default_mode
+#   formal = 测试前必须扫码绑定 SN; debug = 跳过绑定(行为同旧版本, 但仍生成物料)
+
+enabled: true
+
+# 默认测试模式: formal | debug
+default_mode: "formal"
+
+sn_rule:
+  # SN 字符集与长度(防止非法字符进入日志目录名)
+  pattern: "^[A-Za-z0-9_-]{6,64}$"
+  # 唯一性/重复判断是否忽略大小写
+  ignore_case: true
+
+binding:
+  # SN 已绑定且测试完成时再次绑定: block=阻断提示 | allow=允许复测(新增记录)
+  retest_policy: "allow"
+
+fru_inject:
+  # 扫码 SN 运行时注入 FRU 字段(不写回 env yaml 文件)
+  enable: true
+  field: "MOCcard_SN"
+
+material:
+  # 测试完成后生成物料记录(debug 模式也生成, SN 记为 DEBUG)
+  enable: true
+  dir: "data/material"
+
+# 绑定总表 / 单板详情目录(相对项目根)
+bind_dir: "data/sn_bind"
+
+operator:
+  name: ""
+  station: ""

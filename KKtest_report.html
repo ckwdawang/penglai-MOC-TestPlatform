@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kingkong 测试报告 - PASS</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Consolas', 'Microsoft YaHei', 'Segoe UI', monospace;
+            background: #0d1b2a;
+            color: #d8e2ec;
+            padding: 24px;
+        }
+        .wrap {
+            max-width: 1280px;
+            margin: 0 auto;
+            border: 1px solid #1e3a5f;
+            background: #10233a;
+        }
+        .head {
+            background: #0a1626;
+            border-bottom: 2px solid #1e6fff;
+            padding: 18px 26px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            position: relative;
+        }
+        .brand {
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+        }
+        .brand .main {
+            font-family: 'Arial Black', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            font-size: 2.1rem;
+            font-weight: 900;
+            letter-spacing: 6px;
+            color: #ffffff;
+            text-transform: uppercase;
+            line-height: 1;
+            text-shadow: 0 2px 0 #00000055, 0 0 24px #1e6fff33;
+        }
+        .brand .model {
+            font-family: 'Arial Black', 'Segoe UI', sans-serif;
+            font-size: 2.1rem;
+            font-weight: 900;
+            letter-spacing: 6px;
+            color: #1e6fff;
+            text-transform: uppercase;
+            line-height: 1;
+            text-shadow: 0 2px 0 #00000055, 0 0 26px #1e6fff88;
+        }
+        .brand .sub {
+            font-size: .72rem;
+            color: #54739c;
+            letter-spacing: 3px;
+            border: 1px solid #1e3a5f;
+            padding: 4px 10px;
+            background: #0d1e33;
+        }
+        .meta {
+            font-size: .8rem;
+            color: #7d9bc4;
+            text-align: right;
+            line-height: 1.7;
+        }
+        .over {
+            padding: 20px 26px 8px;
+            border-left: 8px solid #e02f2f;
+            background: #0d1e33;
+        }
+        .over.pass { border-left-color: #1a9c53; }
+        .over .big {
+            font-size: 3rem;
+            font-weight: 900;
+            color: #e02f2f;
+            letter-spacing: 8px;
+            font-family: 'Arial Black', 'Consolas', sans-serif;
+        }
+        .over.pass .big { color: #1a9c53; }
+        .over .desc {
+            color: #7d9bc4;
+            font-size: .86rem;
+            margin-top: 8px;
+            letter-spacing: 1px;
+        }
+        .over .desc b { color: #8fc0ff; }
+        .secbar {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 1px;
+            background: #1e3a5f;
+            margin: 16px 26px;
+            border: 1px solid #1e3a5f;
+        }
+        .sec {
+            background: #0d1e33;
+            padding: 16px 8px;
+            text-align: center;
+            border-left: 4px solid transparent;
+        }
+        .sec .n { font-size: 2rem; font-weight: 800; color: #8fc0ff; }
+        .sec .l { font-size: .72rem; color: #7d9bc4; letter-spacing: 2px; margin-top: 4px; }
+        .sec.total { border-left-color: #1e6fff; } .sec.total .n { color: #1e6fff; }
+        .sec.pass { border-left-color: #1a9c53; } .sec.pass .n { color: #2ee66e; }
+        .sec.fail { border-left-color: #e02f2f; } .sec.fail .n { color: #ff5f57; }
+        .sec.err { border-left-color: #ef8a00; } .sec.err .n { color: #ffb648; }
+        .sec.skip { border-left-color: #9aa3b2; } .sec.skip .n { color: #9aa3b2; }
+        .sec.rate { border-left-color: #e02f2f; } .sec.rate .n { color: #ff5f57; }
+        .info {
+            margin: 0 26px 16px;
+            border: 1px solid #1e3a5f;
+            background: #0d1e33;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        }
+        .info-item {
+            padding: 10px 14px;
+            border-right: 1px solid #1e3a5f;
+            font-size: .88rem;
+            line-height: 1.6;
+        }
+        .info-item b {
+            color: #1e6fff;
+            font-size: .7rem;
+            letter-spacing: 2px;
+        }
+        .band {
+            margin: 0 26px;
+            height: 14px;
+            border: 1px solid #1e3a5f;
+            background: #0a1626;
+            padding: 2px;
+        }
+        .fill {
+            height: 100%;
+            background: linear-gradient(90deg, #1a9c53 0%, #1a9c53 var(--pass, 50%), #e02f2f var(--pass, 50%), #e02f2f 100%);
+        }
+        .th {
+            background: #1e6fff;
+            color: #ffffff;
+            padding: 12px 26px;
+            font-weight: 700;
+            letter-spacing: 4px;
+            margin: 22px 0 0;
+            font-family: 'Arial Black', 'Segoe UI', sans-serif;
+            font-size: .95rem;
+        }
+        table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+        th {
+            background: #1e3a5f;
+            color: #8fc0ff;
+            text-align: left;
+            padding: 9px 14px;
+            border-bottom: 2px solid #1e6fff;
+            letter-spacing: 1px;
+        }
+        td {
+            padding: 8px 14px;
+            border-bottom: 1px solid #1a3152;
+            vertical-align: top;
+            word-break: break-word;
+        }
+        td.st { font-weight: 700; white-space: nowrap; }
+        td.cost { color: #7d9bc4; white-space: nowrap; }
+        tbody tr.s-pass { background: #0e2a1f; }
+        tbody tr.s-fail { background: #2a1418; }
+        tbody tr.s-err { background: #2a2010; }
+        tbody tr.s-skip { background: #1b2230; color: #9aa3b2; }
+        tbody tr:hover { outline: 1px solid #1e6fff; background: #16304fa8; }
+        .ft {
+            background: #0a1626;
+            border-top: 1px solid #1e3a5f;
+            text-align: center;
+            color: #54739c;
+            font-size: .78rem;
+            padding: 14px;
+            letter-spacing: 1px;
+        }
+        .log-section {
+            margin: 16px 26px;
+            border: 1px solid #1e3a5f;
+            background: #0d1e33;
+        }
+        .log-section h3 {
+            background: #1e6fff;
+            color: #ffffff;
+            padding: 8px 14px;
+            font-size: .85rem;
+            letter-spacing: 1px;
+        }
+        .log-content {
+            padding: 12px;
+            font-size: .78rem;
+            line-height: 1.5;
+            color: #8fc0ff;
+            white-space: pre-wrap;
+            word-break: break-word;
+            max-height: 200px;
+            overflow-y: auto;
+            background: #0a1626;
+            margin: 8px;
+        }
+        .final-error {
+            margin: 16px 26px;
+            border: 1px solid #e02f2f;
+            background: #2a1418;
+            padding: 12px;
+        }
+        .final-error h3 {
+            color: #ff5f57;
+            margin-bottom: 8px;
+            font-size: .85rem;
+        }
+        .final-error p {
+            color: #ffb648;
+            font-size: .8rem;
+        }
+        @media print {
+            body { background: #fff; }
+            .wrap { border: 1px solid #999; }
+            tr.s-pass { background: #eafff2 !important; }
+            tr.s-fail { background: #ffeaea !important; }
+        }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="head">
+            <div class="brand">
+                <span class="main">KINGKONG</span><span class="model">TEST REPORT</span>
+                <span class="sub">OFFLINE TEST REPORT</span>
+            </div>
+            <div class="meta">
+                版本: kingkong_3.6.34-48<br>
+                生成时间: 2026-10-27 17:23:55
+            </div>
+        </div>
+
+        <div class="over pass">
+            <div class="big">PASS</div>
+            <div class="desc">
+                PASS <b>7</b> ｜ FAIL <b>0</b> ｜ ERROR <b>0</b> ｜ SKIP <b>20</b> ｜
+                TOTAL <b>27</b> ｜ 实跑通过率 <b>100.0%</b>
+            </div>
+        </div>
+
+        <div class="secbar">
+            <div class="sec total"><div class="n">27</div><div class="l">TOTAL</div></div>
+            <div class="sec pass"><div class="n">7</div><div class="l">PASS</div></div>
+            <div class="sec fail"><div class="n">0</div><div class="l">FAIL</div></div>
+            <div class="sec err"><div class="n">0</div><div class="l">ERROR</div></div>
+            <div class="sec skip"><div class="n">20</div><div class="l">SKIP</div></div>
+            <div class="sec rate" style="border-left-color:#1a9c53"><div class="n" style="color:#2ee66e">100.0%</div><div class="l">实跑通过率</div></div>
+        </div>
+
+        <div class="info" style="grid-template-columns:repeat(4,1fr)">
+            <div class="info-item"><b>机型 MACHINE</b><br>J43</div>
+            <div class="info-item"><b>厂商 VENDOR</b><br>Inspur</div>
+            <div class="info-item"><b>序列号 S/N</b><br>QTL306S41295B30</div>
+            <div class="info-item"><b>处理器 CPU</b><br>Intel(R) Atom(TM) CPU C3958 @ 2.00GHz</div>
+            <div class="info-item"><b>核心数 CORES</b><br>16</div>
+            <div class="info-item"><b>内核 KERNEL</b><br>3.10.0-327.el7.x86_64</div>
+            <div class="info-item"><b>BIOS</b><br>4.00.11</div>
+            <div class="info-item"><b>BMC</b><br>1.31</div>
+            <div class="info-item"><b>KK 版本</b><br>3.6.34-48</div>
+            <div class="info-item"><b>开始时间 START</b><br>2026-09-23 02:52:58</div>
+            <div class="info-item"><b>结束时间 END</b><br>2026-09-23 06:12:36</div>
+            <div class="info-item"><b>墙钟耗时 ELAPSED</b><br>3h19m38s（实跑 7 / 跳过 20）</div>
+        </div>
+
+        <div class="band"><div class="fill" style="--pass:100.0%"></div></div>
+
+        <div class="th">TEST CASE DETAILS</div>
+        <table>
+            <thead>
+                <tr>
+                    <th>序号</th>
+                    <th>测试项目</th>
+                    <th>结果</th>
+                    <th>开始时间</th>
+                    <th>结束时间</th>
+                    <th>耗时</th>
+                    <th>错误信息</th>
+                </tr>
+            </thead>
+            <tbody>
+                
+        <tr class="s-skip">
+            <td>1</td>
+            <td>AEPPerfTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 02:53:18</td>
+            <td>2026-09-23 02:53:18</td>
+            <td class="cost">-</td>
+            <td>NO AEP devices detected, no need to test</td>
+        </tr>
+        <tr class="s-pass">
+            <td>2</td>
+            <td>CpuPerfTest</td>
+            <td class="st" style="color:#2ee66e;">[PASS]</td>
+            <td>2026-09-23 02:53:19</td>
+            <td>2026-09-23 03:04:10</td>
+            <td class="cost">651.0s</td>
+            <td>-</td>
+        </tr>
+        <tr class="s-pass">
+            <td>3</td>
+            <td>MemPerfTest</td>
+            <td class="st" style="color:#2ee66e;">[PASS]</td>
+            <td>2026-09-23 03:04:10</td>
+            <td>2026-09-23 03:09:29</td>
+            <td class="cost">319.0s</td>
+            <td>-</td>
+        </tr>
+        <tr class="s-skip">
+            <td>4</td>
+            <td>PpuPerfTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:09:30</td>
+            <td>2026-09-23 03:09:30</td>
+            <td class="cost">-</td>
+            <td>unable to detect PPU device</td>
+        </tr>
+        <tr class="s-skip">
+            <td>5</td>
+            <td>GpuFielddiagTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:09:31</td>
+            <td>2026-09-23 03:09:31</td>
+            <td class="cost">-</td>
+            <td>unable to detect GPU device</td>
+        </tr>
+        <tr class="s-skip">
+            <td>6</td>
+            <td>GpuPerfTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:09:32</td>
+            <td>2026-09-23 03:09:32</td>
+            <td class="cost">-</td>
+            <td>用例未实际加压（耗时 0s，无压测子项）</td>
+        </tr>
+        <tr class="s-skip">
+            <td>7</td>
+            <td>AntCardPerfTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:09:33</td>
+            <td>2026-09-23 03:09:33</td>
+            <td class="cost">-</td>
+            <td>No Antcard detected, test will not start.</td>
+        </tr>
+        <tr class="s-skip">
+            <td>8</td>
+            <td>NicPerfTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:09:57</td>
+            <td>2026-09-23 03:09:57</td>
+            <td class="cost">-</td>
+            <td>No BF3 card detected in host, BF3 itself or IDC scenario, skip test</td>
+        </tr>
+        <tr class="s-skip">
+            <td>9</td>
+            <td>NicStressTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:08</td>
+            <td>2026-09-23 03:10:08</td>
+            <td class="cost">-</td>
+            <td>No mellanox card detected, skip NicStressTest</td>
+        </tr>
+        <tr class="s-skip">
+            <td>10</td>
+            <td>NpuStressTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:09</td>
+            <td>2026-09-23 03:10:09</td>
+            <td class="cost">-</td>
+            <td>No need to test due to no NPU devices</td>
+        </tr>
+        <tr class="s-skip">
+            <td>11</td>
+            <td>DecoderStressTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:11</td>
+            <td>2026-09-23 03:10:13</td>
+            <td class="cost">2.0s</td>
+            <td>No decoder detected, test will not start.</td>
+        </tr>
+        <tr class="s-pass">
+            <td>12</td>
+            <td>MemStressTest</td>
+            <td class="st" style="color:#2ee66e;">[PASS]</td>
+            <td>2026-09-23 03:10:11</td>
+            <td>2026-09-23 05:33:50</td>
+            <td class="cost">8619.0s</td>
+            <td>-</td>
+        </tr>
+        <tr class="s-skip">
+            <td>13</td>
+            <td>AntCardStressTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:12</td>
+            <td>2026-09-23 03:10:15</td>
+            <td class="cost">3.0s</td>
+            <td>No Antcard detected, test will not start.</td>
+        </tr>
+        <tr class="s-pass">
+            <td>14</td>
+            <td>DynamicStress</td>
+            <td class="st" style="color:#2ee66e;">[PASS]</td>
+            <td>2026-09-23 03:10:12</td>
+            <td>2026-09-23 04:10:24</td>
+            <td class="cost">3612.0s</td>
+            <td>-</td>
+        </tr>
+        <tr class="s-skip">
+            <td>15</td>
+            <td>FaasCardTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:12</td>
+            <td>2026-09-23 03:10:14</td>
+            <td class="cost">2.0s</td>
+            <td>NO FAAS devices detected, no need to test</td>
+        </tr>
+        <tr class="s-pass">
+            <td>16</td>
+            <td>OEMMocPCIe</td>
+            <td class="st" style="color:#2ee66e;">[PASS]</td>
+            <td>2026-09-23 03:10:12</td>
+            <td>2026-09-23 05:10:32</td>
+            <td class="cost">7220.0s</td>
+            <td>-</td>
+        </tr>
+        <tr class="s-skip">
+            <td>17</td>
+            <td>PpuStressTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:12</td>
+            <td>2026-09-23 03:10:14</td>
+            <td class="cost">2.0s</td>
+            <td>unable to detect PPU device</td>
+        </tr>
+        <tr class="s-pass">
+            <td>18</td>
+            <td>SinePowerStress</td>
+            <td class="st" style="color:#2ee66e;">[PASS]</td>
+            <td>2026-09-23 03:10:12</td>
+            <td>2026-09-23 03:40:19</td>
+            <td class="cost">1807.0s</td>
+            <td>-</td>
+        </tr>
+        <tr class="s-skip">
+            <td>19</td>
+            <td>AEPFioStress</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:13</td>
+            <td>2026-09-23 03:10:15</td>
+            <td class="cost">2.0s</td>
+            <td>NO AEP devices detected, no need to test</td>
+        </tr>
+        <tr class="s-skip">
+            <td>20</td>
+            <td>GpuStressTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:13</td>
+            <td>2026-09-23 03:10:15</td>
+            <td class="cost">2.0s</td>
+            <td>unable to detect GPU device</td>
+        </tr>
+        <tr class="s-skip">
+            <td>21</td>
+            <td>IPUStressTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:13</td>
+            <td>2026-09-23 03:10:15</td>
+            <td class="cost">2.0s</td>
+            <td>No IPU device, test will not start.</td>
+        </tr>
+        <tr class="s-skip">
+            <td>22</td>
+            <td>FpgaStressTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:15</td>
+            <td>2026-09-23 03:10:16</td>
+            <td class="cost">1.0s</td>
+            <td>No FPGA detected, test will not start.</td>
+        </tr>
+        <tr class="s-skip">
+            <td>23</td>
+            <td>StorageStressTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 03:10:30</td>
+            <td>2026-09-23 03:10:31</td>
+            <td class="cost">1.0s</td>
+            <td>No Disk, skip StorageStressTest</td>
+        </tr>
+        <tr class="s-skip">
+            <td>24</td>
+            <td>FpgaPerfTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 05:33:53</td>
+            <td>2026-09-23 05:33:53</td>
+            <td class="cost">-</td>
+            <td>No FPGA detected, test will not start.</td>
+        </tr>
+        <tr class="s-skip">
+            <td>25</td>
+            <td>StoragePerfTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 05:33:56</td>
+            <td>2026-09-23 05:33:56</td>
+            <td class="cost">-</td>
+            <td>No Disk Need To Test!</td>
+        </tr>
+        <tr class="s-skip">
+            <td>26</td>
+            <td>Moc2StressTest</td>
+            <td class="st" style="color:#9aa3b2;">[SKIP]</td>
+            <td>2026-09-23 05:34:12</td>
+            <td>2026-09-23 05:34:14</td>
+            <td class="cost">2.0s</td>
+            <td>No Moc Device Found,Skip Stress!</td>
+        </tr>
+        <tr class="s-pass">
+            <td>27</td>
+            <td>CpuCTCStressTest</td>
+            <td class="st" style="color:#2ee66e;">[PASS]</td>
+            <td>2026-09-23 05:34:16</td>
+            <td>2026-09-23 06:11:49</td>
+            <td class="cost">2253.0s</td>
+            <td>-</td>
+        </tr>
+            </tbody>
+        </table>
+
+        
+
+        <div class="th">LOG SUMMARIES</div>
+        
+            <div class="log-section">
+                <h3>AEPPerfTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 02:53:17: /home/kk/kingkong_3.6.34-48/kklog/aep_md5.log
+2026-09-23 02:53:17: /home/kk/kingkong_3.6.34-48/kklog/baseline.log
+2026-09-23 02:53:17: sed: can't read /etc/fstab: No such file or directory
+/home/kk/kingkong_3.6.34-48/tools/Memory/AEP_Mem/apd_namespace_create.sh: line 6: ndctl: command not found
+/home/kk/kingkong_3.6.34-48/tools/Memory/AEP_Mem/apd_namespace_create.sh: line 28: ndctl: command not found
+namespace check failed, test end
+2026-09-23 02:53:18: lsblk | grep -i 'pmem'
+2026-09-23 02:53:18: which ipmctl
+2026-09-23 02:53:18: which ndctl
+2026-09-23 02:53:18: No test_limits for performance test
+2026-09-23 02:53:18: AEPPerfTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>CpuPerfTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:04:08: (1, 40.5099983215332)
+2026-09-23 03:04:08: (2, 40.5)
+2026-09-23 03:04:08: (3, 40.5)
+2026-09-23 03:04:08: (4, 40.529998779296875)
+2026-09-23 03:04:08: (5, 40.47999954223633)
+2026-09-23 03:04:08: (6, 40.5099983215332)
+2026-09-23 03:04:08: (7, 40.529998779296875)
+2026-09-23 03:04:08: (8, 40.47999954223633)
+2026-09-23 03:04:08: (9, 40.52000045776367)
+2026-09-23 03:04:08: (10, 40.5099983215332)
+2026-09-23 03:04:08: (11, 40.5)
+2026-09-23 03:04:08: (12, 40.529998779296875)
+2026-09-23 03:04:08: (13, 40.529998779296875)
+2026-09-23 03:04:08: (14, 40.470001220703125)
+2026-09-23 03:04:08: (15, 40.47999954223633)
+2026-09-23 03:04:08: lscpu | grep -i 'Model name'
+2026-09-23 03:04:10: C3958
+2026-09-23 03:04:10: pi_baseline = {'max': 42, 'min': 39}
+2026-09-23 03:04:10: PASS
+2026-09-23 03:04:10: CpuPerfTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>MemPerfTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:04:13: board_name = AliMoC-MD-02-25G
+2026-09-23 03:04:13: lspci -d 8086:2058 -xxxx | grep -w '80:' | awk '{print $15}'
+2026-09-23 03:04:13: ['']
+2026-09-23 03:04:13: sh /home/kk/kingkong_3.6.34-48/tools/Memory/Mem_Perf/stream/stream_test.sh > /home/kk/kingkong_3.6.34-48/kklog//mempref.log
+2026-09-23 03:09:28: 
+2026-09-23 03:09:28: mem_baseline = {'rate': 10, 'base': [27237, 27932, 27543, 27890], 'single_rate': 5, 'single_base': [4638, 9359, 8666, 9335]}
+2026-09-23 03:09:28: cat /home/kk/kingkong_3.6.34-48/kklog//mempref.log| grep -A5 -i 'mode multi' | sed 1d
+2026-09-23 03:09:28: ['Function,Rate (MB/s),Avg time,Min time,Max time', 'Copy:,26751.3426,0.0361,0.0359,0.0362', 'Scale:,27011.7387,0.0357,0.0355,0.0359', 'Add:,27214.5096,0.0532,0.0529,0.0535', 'Triad:,27070.2135,0.0536,0.0532,0.0539']
+2026-09-23 03:09:28: mem_multi_result   = [26751.3426, 27214.5096, 27011.7387, 27070.2135]
+2026-09-23 03:09:28: cat /home/kk/kingkong_3.6.34-48/kklog//mempref.log| grep -A5 -i 'mode single' | sed 1d
+2026-09-23 03:09:28: ['Function,Rate (MB/s),Avg time,Min time,Max time', 'Copy:,4644.4585,0.2080,0.2067,0.2088', 'Scale:,8674.8977,0.1123,0.1107,0.1138', 'Add:,9290.5101,0.1559,0.1550,0.1576', 'Triad:,9342.2146,0.1543,0.1541,0.1543']
+2026-09-23 03:09:28: mem_single_result   = [4644.4585, 9290.5101, 8674.8977, 9342.2146]
+2026-09-23 03:09:28: lscpu | grep -i 'numa node(s)' | cut -d ':' -f 2
+2026-09-23 03:09:28: numa is off
+2026-09-23 03:09:28: max_multi_baseline = [31322.55, 32121.8, 31674.45, 32073.5]
+2026-09-23 03:09:28: min_multi_baseline = [24513.3, 25138.8, 24788.7, 25101.0]
+2026-09-23 03:09:28: max_single_baseline = [5101.8, 10294.9, 9532.6, 10268.5]
+2026-09-23 03:09:28: min_single_baseline = [4406.1, 8891.05, 8232.7, 8868.25]
+2026-09-23 03:09:29: PASS
+2026-09-23 03:09:29: MemPerfTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>PpuPerfTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:09:30: No test_limits for perf test
+2026-09-23 03:09:30: lspci |grep 1ded:6001
+2026-09-23 03:09:30: No PPU detected, test will not start.
+2026-09-23 03:09:30: PASS
+2026-09-23 03:09:31: PpuPerfTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>GpuFielddiagTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:09:31: /home/kk/kingkong_3.6.34-48/tools/Gpu/nbody
+2026-09-23 03:09:31: Running test_limits: Default&nofielddiag
+2026-09-23 03:09:31: Running with percentage:Default
+2026-09-23 03:09:31: lspci | grep -i 'nvidia'
+2026-09-23 03:09:31: No GPU detected, test will not start.
+2026-09-23 03:09:31: PASS
+2026-09-23 03:09:32: GpuFielddiagTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>GpuPerfTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:09:32: No test_limits for perf test
+2026-09-23 03:09:32: No H800 or A800 or H100 or H20 GPU, test will not start.
+2026-09-23 03:09:32: PASS
+2026-09-23 03:09:33: GpuPerfTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>AntCardPerfTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:09:33: lspci -nn | grep -iE '1ded:8101' | wc -l
+2026-09-23 03:09:33: antcard_out = 0
+2026-09-23 03:09:33: antcard_CARD = NO_ANT_CARD
+2026-09-23 03:09:33: Running test counts: 15
+2026-09-23 03:09:33: No Antcard detected, test will not start.
+2026-09-23 03:09:34: AntCardPerfTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>NicPerfTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:09:34: start install ib tools
+2026-09-23 03:09:34: cd /home/kk/kingkong_3.6.34-48/tools/Nic/x86_ib_tools && chmod 777 ib* && \cp -rf ib* /usr/bin
+2026-09-23 03:09:34: cd /home/kk/kingkong_3.6.34-48/tools/Nic/x86_ib_tools && chmod 777 *.so.* && \cp -rf *.so.* /usr/lib64
+2026-09-23 03:09:34: which ib_send_lat
+2026-09-23 03:09:34: start install mft tools
+2026-09-23 03:09:34: rpm -ivh /home/kk/kingkong_3.6.34-48/tools/Nic/mft-4.28.0-92.x86_64.rpm
+2026-09-23 03:09:46: which mst
+2026-09-23 03:09:57: mellanox_eth_list: {'enp3s0f1': ['0000:03:00.1', '25000Mb/s', '-1'], 'enp3s0f0': ['0000:03:00.0', '25000Mb/s', '-1']}
+2026-09-23 03:09:57: mellanox_eth_list with cable: {'enp3s0f1': ['0000:03:00.1', '25000Mb/s', '-1'], 'enp3s0f0': ['0000:03:00.0', '25000Mb/s', '-1']}
+2026-09-23 03:09:57: No BF3 card detected in host, BF3 itself or IDC scenario, skip test
+2026-09-23 03:09:57: NicPerfTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>NicStressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:09:58: mft has been installed
+2026-09-23 03:10:08: mellanox_eth_list: {}
+2026-09-23 03:10:08: mellanox_eth_list with cable: {}
+2026-09-23 03:10:08: mellanox_bdf_list = []
+2026-09-23 03:10:08: Running stress limits: 10800
+2026-09-23 03:10:08: runtime: 60
+2026-09-23 03:10:08: No mellanox card detected, skip NicStressTest
+2026-09-23 03:10:08: NicStressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>NpuStressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:10:09: set npu power baseline from kk
+2026-09-23 03:10:09: npu power baseline: {1: 100, 2: 180, 3: 260, 4: 330}
+2026-09-23 03:10:09: set npu temperature baseline from kk
+2026-09-23 03:10:09: npu temperature baseline: 85
+2026-09-23 03:10:09: set npu inlet temperature baseline from kk
+2026-09-23 03:10:09: npu td temperature baseline: 35
+2026-09-23 03:10:09: set npu temperature difference baseline from kk
+2026-09-23 03:10:09: npu temperature difference baseline: 5
+2026-09-23 03:10:09: Configuration machine type: Default
+2026-09-23 03:10:09: Running test_limits: 21600
+2026-09-23 03:10:09: check if it is NPU server
+2026-09-23 03:10:09: lspci -nn | grep -i 1ded:6000 | wc -l
+2026-09-23 03:10:10: NpuStressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>DecoderStressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:10:12: Running test_limits: 36000
+2026-09-23 03:10:12: lspci | grep -i '1d82:0202'
+2026-09-23 03:10:12: No decoder detected, test will not start.
+2026-09-23 03:10:14: DecoderStressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>MemStressTest 日志摘要</h3>
+                <pre class="log-content">Done.
+2026-09-23 05:25:50: ALIMEMREG INSMODED WITH CACHE = disable
+alimemtester version 1.0.5 (64-bit)
+Copyright (C) 2022 Alibaba Cloud.
+
+pagesize is 4096
+using testmask 0x8000000
+Test Begin: 2026-09-23 05:25:53
+Loop 1/1:
+  March X                     : pass
+Test Time Stamp: 2026-09-23 05:33:46
+
+Test End: 2026-09-23 05:33:46
+Done.
+2026-09-23 05:33:47: test mode:default
+2026-09-23 05:33:47: stress end time:2026-09-23 05:33:47.434966
+2026-09-23 05:33:47: MemStress Finished
+2026-09-23 05:33:50: Thread is not alive
+2026-09-23 05:33:50: Test Stoped
+2026-09-23 05:33:51: MemStressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>AntCardStressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:10:12: lspci -nn | grep -iE '1ded:8101' | wc -l
+2026-09-23 03:10:12: antcard_out = 0
+2026-09-23 03:10:12: antcard_CARD = NO_ANT_CARD
+2026-09-23 03:10:12: Running stress time: 21600
+2026-09-23 03:10:14: No Antcard detected, test will not start.
+2026-09-23 03:10:15: AntCardStressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>DynamicStress 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:51:20: running at cores:[8, 9, 10, 11, 12, 13, 14, 15]
+2026-09-23 03:52:20: running at cores:[0, 1, 2, 3, 4, 5, 6, 7]
+2026-09-23 03:53:21: running at cores:[8, 9, 10, 11, 12, 13, 14, 15]
+2026-09-23 03:54:21: running at cores:[0, 1, 2, 3, 4, 5, 6, 7]
+2026-09-23 03:55:21: running at cores:[8, 9, 10, 11, 12, 13, 14, 15]
+2026-09-23 03:56:21: running at cores:[0, 1, 2, 3, 4, 5, 6, 7]
+2026-09-23 03:57:21: running at cores:[8, 9, 10, 11, 12, 13, 14, 15]
+2026-09-23 03:58:21: running at cores:[0, 1, 2, 3, 4, 5, 6, 7]
+2026-09-23 03:59:21: running at cores:[8, 9, 10, 11, 12, 13, 14, 15]
+2026-09-23 04:00:21: running at cores:[0, 1, 2, 3, 4, 5, 6, 7]
+2026-09-23 04:01:22: running at cores:[8, 9, 10, 11, 12, 13, 14, 15]
+2026-09-23 04:02:22: running at cores:[0, 1, 2, 3, 4, 5, 6, 7]
+2026-09-23 04:03:22: running at cores:[8, 9, 10, 11, 12, 13, 14, 15]
+2026-09-23 04:04:22: running at cores:[0, 1, 2, 3, 4, 5, 6, 7]
+2026-09-23 04:05:22: running at cores:[8, 9, 10, 11, 12, 13, 14, 15]
+2026-09-23 04:06:22: running at cores:[0, 1, 2, 3, 4, 5, 6, 7]
+2026-09-23 04:07:23: running at cores:[8, 9, 10, 11, 12, 13, 14, 15]
+2026-09-23 04:08:23: running at cores:[0, 1, 2, 3, 4, 5, 6, 7]
+2026-09-23 04:09:23: running at cores:[8, 9, 10, 11, 12, 13, 14, 15]
+2026-09-23 04:10:24: DynamicStress PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>FaasCardTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:10:12: start FaasCardTest
+2026-09-23 03:10:12: lspci -nn | grep '1ded:8104' | wc -l
+2026-09-23 03:10:15: FaasCardTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>OEMMocPCIe 日志摘要</h3>
+                <pre class="log-content">....................................................................................................2026-09-23 05:10:01: status check
+.
+Tested for 7186/7200 seconds
+========checking /dev/fpga0 pcie status =========
+=====checking /dev/fpga0 pcie uplink status ======
+..............................
+test finish flag = 0x00000001
+   done
+Start dma test
+.......................................................................
+Tested for 7196/7200 seconds
+========checking /dev/fpga0 pcie status =========
+=====checking /dev/fpga0 pcie uplink status ======
+...............................................................
+test finish flag = 0x00000001
+   done
+========checking /dev/fpga0 pcie status =========
+=====================finish======================
+2026-09-23 05:10:31: status check
+2026-09-23 05:10:33: OEMMocPCIe PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>PpuStressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:10:12: Running test_limits: 54000
+2026-09-23 03:10:13: lspci |grep 1ded:6001
+2026-09-23 03:10:13: No PPU detected, test will not start.
+2026-09-23 03:10:17: PpuStressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>SinePowerStress 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:31:17: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 1.0 -t 60
+2026-09-23 03:31:17: curr_cpu_nums:2.0
+2026-09-23 03:31:17: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 2.0 -t 60
+2026-09-23 03:32:17: curr_cpu_nums:3.0
+2026-09-23 03:32:17: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 3.0 -t 60
+2026-09-23 03:33:17: curr_cpu_nums:4.0
+2026-09-23 03:33:17: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 4.0 -t 60
+2026-09-23 03:34:17: curr_cpu_nums:5.0
+2026-09-23 03:34:17: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 5.0 -t 60
+2026-09-23 03:35:18: curr_cpu_nums:6.0
+2026-09-23 03:35:18: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 6.0 -t 60
+2026-09-23 03:36:18: curr_cpu_nums:7.0
+2026-09-23 03:36:18: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 7.0 -t 60
+2026-09-23 03:37:18: curr_cpu_nums:8.0
+2026-09-23 03:37:18: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 8.0 -t 60
+2026-09-23 03:38:18: curr_cpu_nums:9.0
+2026-09-23 03:38:18: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 9.0 -t 60
+2026-09-23 03:39:18: curr_cpu_nums:10.0
+2026-09-23 03:39:18: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 10.0 -t 60
+2026-09-23 03:40:19: SinePowerStress PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>AEPFioStress 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:10:12: /home/kk/kingkong_3.6.34-48/kklog/aep_md5.log
+2026-09-23 03:10:12: /home/kk/kingkong_3.6.34-48/kklog/baseline.log
+2026-09-23 03:10:12: sed: can't read /etc/fstab: No such file or directory
+/home/kk/kingkong_3.6.34-48/tools/Memory/AEP_Mem/apd_namespace_create.sh: line 6: ndctl: command not found
+/home/kk/kingkong_3.6.34-48/tools/Memory/AEP_Mem/apd_namespace_create.sh: line 28: ndctl: command not found
+namespace check failed, test end
+2026-09-23 03:10:12: lsblk | grep -i 'pmem'
+2026-09-23 03:10:13: which ipmctl
+2026-09-23 03:10:13: which ndctl
+2026-09-23 03:10:13: time_limits = 18000
+2026-09-23 03:10:14: Running test_limits: 18000
+2026-09-23 03:10:16: AEPFioStress PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>GpuStressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:10:11: /home/kk/kingkong_3.6.34-48/tools/Gpu/nbody
+2026-09-23 03:10:12: Running test_limits: 54000
+2026-09-23 03:10:13: Running with percentage:1.0
+2026-09-23 03:10:14: lspci | grep -i 'nvidia'
+2026-09-23 03:10:14: No GPU detected, test will not start.
+2026-09-23 03:10:17: GpuStressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>IPUStressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:10:13: NO_IPU
+2026-09-23 03:10:14: No IPU device, test will not start.
+2026-09-23 03:10:17: IPUStressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>FpgaStressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:10:12: lspci -nn | grep -iE '1DED:1000|1DED:1F00' | wc -l
+2026-09-23 03:10:13: vu9p_out = 0
+2026-09-23 03:10:13: lspci -nn | grep -i '1DED:1020' | wc -l
+2026-09-23 03:10:13: vu13p_out = 0
+2026-09-23 03:10:13: lspci -nn | grep -iE '10ee:904f|10ee:903f' | wc -l
+2026-09-23 03:10:13: fic_out = 0
+2026-09-23 03:10:13: lspci -nn | grep -iE '10ee:103f|10ee:113f|10ee:123f|10ee:133f' | wc -l
+2026-09-23 03:10:13: fic2_out = 0
+2026-09-23 03:10:13: lspci -nn | grep -iE '10ee:B03F' | wc -l
+2026-09-23 03:10:14: lspci -nn |grep -iE '1ded:2033' | wc -l
+2026-09-23 03:10:14: eic_out = 0
+2026-09-23 03:10:14: lspci -nn | grep -i '1ded:7010' | wc -l
+2026-09-23 03:10:14: hec_out = 0
+2026-09-23 03:10:14: FPGA_CARD = NO_FPGA_CARD
+2026-09-23 03:10:14: NUM_FPGA_CARD = 0
+2026-09-23 03:10:14: /nosuchdir
+2026-09-23 03:10:15: Running test limits: 43200
+2026-09-23 03:10:15: Running stress time: 21600
+2026-09-23 03:10:16: No FPGA detected or has EIC device in IDC Test, test will not start.
+2026-09-23 03:10:17: FpgaStressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>StorageStressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 03:10:15: diskvols = {'sda': '58.4G'}
+2026-09-23 03:10:15: fsvols = {'/mnt/usb': '47G'}
+2026-09-23 03:10:15: 16
+2026-09-23 03:10:15: max_thread_count: 65536
+2026-09-23 03:10:16: storage stricter enable: False
+2026-09-23 03:10:16: clean up state, pkill fio
+2026-09-23 03:10:16: ps -ef | grep -i fio | grep -v grep | awk '{print $2}'| xargs -r kill -9
+2026-09-23 03:10:30: clean up filter test state
+2026-09-23 03:10:30: clean up state, end
+2026-09-23 03:10:30: Running test_limits: 129600
+2026-09-23 03:10:31: clean up state, pkill fio
+2026-09-23 03:10:31: ps -ef | grep -i fio | grep -v grep | awk '{print $2}'| xargs -r kill -9
+2026-09-23 03:10:42: clean up filter test state
+2026-09-23 03:10:43: clean up state, end
+2026-09-23 03:10:43: START UBER COLLECT
+2026-09-23 03:10:43: NAME   MAJ:MIN RM  SIZE RO TYPE MOUNTPOINT
+sda      8:0    1 58.4G  0 disk 
+└─sda1   8:1    1 58.4G  0 part /mnt/usb
+2026-09-23 03:10:43: WITHOUT NVME DISK
+2026-09-23 03:10:44: StorageStressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>FpgaPerfTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 05:33:52: lspci -nn | grep -iE '1DED:1000|1DED:1F00' | wc -l
+2026-09-23 05:33:52: vu9p_out = 0
+2026-09-23 05:33:53: lspci -nn | grep -i '1DED:1020' | wc -l
+2026-09-23 05:33:53: vu13p_out = 0
+2026-09-23 05:33:53: FPGA_CARD = NO_FPGA_CARD
+2026-09-23 05:33:53: NUM_FPGA_CARD = 0
+2026-09-23 05:33:53: /tmp/AliFPGA_release-1.0.6/02-DevelopKit/NSA_V2_Release_X86_V1.0.6/01-Package/platform/files/3.10.0-327.el7.x86_64
+2026-09-23 05:33:53: NEED COMPILE = True
+2026-09-23 05:33:53: Running test limits: 43200
+2026-09-23 05:33:53: Running stress time: 21600
+2026-09-23 05:33:53: No FPGA detected, test will not start.
+2026-09-23 05:33:53: FpgaPerfTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>StoragePerfTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 05:33:54: Repeat_rw_lba: /home/kk/kingkong_3.6.34-48/tools/Disk/Fio/intel/repeat_rw_lba
+2026-09-23 05:33:54: core offset from default: 2
+2026-09-23 05:33:54: devices:
+2026-09-23 05:33:54: []
+2026-09-23 05:33:54: {}
+2026-09-23 05:33:54: diskvols = 
+{'sda': '58.4G'}
+2026-09-23 05:33:55: fsvols = 
+{'/mnt/usb': '47G'}
+2026-09-23 05:33:55: genid = 
+{}
+2026-09-23 05:33:55: CPU(s): 16
+2026-09-23 05:33:55: Core(s) per socket: 16
+2026-09-23 05:33:55: Socket(s): 1
+2026-09-23 05:33:56: Is SIC type: False
+2026-09-23 05:33:56: perf_rate: {0.1: ['Other'], 0.2: ['SAMSUNG MZQLW960HMJP-00003', 'SAMSUNG MZQLW1T9HMJP-00003', 'SAMSUNG MZQLW3T8HMLP-00003']}
+2026-09-23 05:33:56: No test_limits for performance test
+2026-09-23 05:33:56: clean_up_state
+2026-09-23 05:34:11: PASS
+2026-09-23 05:34:12: StoragePerfTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>Moc2StressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 05:34:13: Check Device Num
+2026-09-23 05:34:13: No Moc FPGA Found,Exit!
+2026-09-23 05:34:14: Moc2StressTest PASS
+</pre>
+            </div>
+            <div class="log-section">
+                <h3>CpuCTCStressTest 日志摘要</h3>
+                <pre class="log-content">2026-09-23 06:06:47: 1
+2026-09-23 06:06:47: Not support ptu test: /dev/ptusys: No such file or directory
+
+Command: ./ptu -ct 3 -mt 3 -t 1200
+
+Intel(R) Power Thermal Utility - Server Edition 3.8.7
+Release Date: 08/22/2022
+Copyright (C) 2022 Intel Corporation. All rights reserved.
+Intel Confidential
+
+Error: Unsupported Processor (0x000506F1).
+2026-09-23 06:06:47: start stress test
+2026-09-23 06:06:47: taskset -c 2-13 /home/kk/kingkong_3.6.34-48/tools/Cpu/Cpu_Stress/kingkong_sqrt/intel/kingkong_sqrt -c 12 -t 300
+2026-09-23 06:11:47: finish perform_ctc_stress loop 2
+2026-09-23 06:11:49: finish all cpu stress test branch not alive
+2026-09-23 06:11:49: 2026-09-23 06:11:49.051879
+2026-09-23 06:11:49: get_result
+2026-09-23 06:11:49: ('PASS', [])
+2026-09-23 06:11:49: clean up status
+2026-09-23 06:11:51: CpuCTCStressTest PASS
+</pre>
+            </div>
+
+        <div class="ft">
+            Kingkong 离线测试平台 &copy; 2026 ｜ Ramaxel Test Development Team
+        </div>
+    </div>
+</body>
+</html>
