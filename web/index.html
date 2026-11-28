@@ -2,6 +2,9 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MOC 测试平台</title>
   <link rel="stylesheet" href="/web/style.css">
@@ -13,6 +16,7 @@
   <span class="meta">
     <span id="env-info">连接中…</span>
     <span class="hdr-user" id="who"></span>
+    <a class="link" href="/web/grid.html">槽位看板</a>
     <a class="link" href="/web/stats.html">统计与对比</a>
     <a class="link" href="#" onclick="logout();return false;">退出</a>
   </span>
@@ -92,6 +96,17 @@
       <button class="primary" id="btn-submit" onclick="submitRun()">开始测试</button>
     </div>
 
+    <!-- 筛选：33 项平铺时找某一项要滚很久，尤其修完 SSD 想只重跑那几项 -->
+    <div class="plan-filter">
+      <input type="search" id="plan-q" placeholder="搜索 ID 或模块名"
+             oninput="onPlanFilter()" autocomplete="off">
+      <label class="plan-toggle">
+        <input type="checkbox" id="plan-onlyfail" onchange="onPlanFilter()">
+        只看上次失败
+      </label>
+      <span class="hint" id="plan-filter-hint"></span>
+    </div>
+
     <div class="tests" id="test-list"><div class="empty">选择套件后加载测试项</div></div>
   </section>
 
@@ -107,6 +122,8 @@
         <span class="spacer"></span>
         <button id="btn-report" onclick="openReport()" style="display:none">打开报告</button>
         <button id="btn-full" onclick="loadFullLog()" style="display:none">加载全部日志</button>
+        <button id="btn-resume" onclick="resumeRun()" style="display:none"
+                title="接管 DUT 上仍在运行的 KK，不会重新开始老化">续跑 KK</button>
         <button class="danger" id="btn-stop" onclick="stopRun()">停止</button>
       </div>
 
@@ -119,6 +136,44 @@
 
 </main>
 
+<script src="/web/common.js"></script>
 <script src="/web/app.js"></script>
+<script>
+/* 启动自检：前端脚本若因缓存混搭或加载失败而没执行，
+   页面只会停在“连接中…”，用户看不出原因。这里把它显式暴露出来。
+   必须是内联脚本 —— 不能依赖 common.js，因为要诊断的可能正是它。 */
+(function () {
+  function banner(msg, kind) {
+    var err = kind === "err";
+    var d = document.createElement("div");
+    d.style.cssText =
+      "background:" + (err ? "#fef2f2" : "#fffbeb") +
+      ";color:" + (err ? "#dc2626" : "#d97706") +
+      ";padding:10px 16px;font-size:13px;line-height:1.6;border-bottom:1px solid " +
+      (err ? "#fecaca" : "#fde68a");
+    d.textContent = msg;
+    if (document.body) document.body.insertBefore(d, document.body.firstChild);
+  }
+  window.addEventListener("error", function (e) {
+    if (e && e.target && e.target.tagName === "SCRIPT") {
+      banner("脚本加载失败：" + (e.target.src || "(未知)") + "　请按 Ctrl+F5 强制刷新。", "err");
+    } else if (e && e.message) {
+      banner("页面脚本报错：" + e.message + "　请按 F12 打开 Console 查看详情。", "err");
+    }
+  }, true);
+  setTimeout(function () {
+    if (typeof $ !== "function") {
+      banner("公共脚本 common.js 未生效（$ 未定义）。通常是浏览器缓存了旧版页面，"
+           + "请按 Ctrl+F5 强制刷新；仍无效请访问 /web/?v=2 绕过缓存。", "err");
+      return;
+    }
+    var el = document.getElementById("env-info");
+    if (el && el.textContent.indexOf("连接中") >= 0) {
+      banner("页面初始化未完成（仍停留在“连接中”）。请按 F12 查看 Console 报错。", "warn");
+    }
+  }, 6000);
+})();
+</script>
+
 </body>
 </html>

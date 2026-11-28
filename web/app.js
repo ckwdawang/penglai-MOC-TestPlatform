@@ -1,6 +1,7 @@
 /* MOC 测试平台前端（原生 JS，无构建工具） */
 
-const $ = (id) => document.getElementById(id);
+/* 基础工具（$ / esc / toast / api / badge / logout / fmtTime）来自 common.js，
+ * 三个页面共用一份，避免各写一套后行为漂移。 */
 
 const S = {
   duts: [],
@@ -14,50 +15,9 @@ const S = {
   es: null,
   reports: [],
   truncated: false,
+  lastStatus: {},                              // test_id -> 上次结论（供"只看上次失败"）
+  filter: { q: "", onlyFail: false },          // 测试项筛选条件
 };
-
-/* ---------------- 基础工具 ---------------- */
-
-let toastTimer = null;
-function toast(msg, kind) {
-  const el = $("toast");
-  el.textContent = msg;
-  el.className = "show " + (kind || "ok");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = ""; }, 5000);
-}
-
-async function api(path, opts) {
-  const res = await fetch(path, opts);
-  let body = null;
-  try { body = await res.json(); } catch (e) { /* 非 JSON */ }
-  if (res.status === 401) {
-    // 会话过期 / 未登录：统一踢回登录页，带上回跳地址
-    const next = encodeURIComponent(location.pathname + location.search);
-    location.replace(`/web/login.html?next=${next}`);
-    throw new Error("未登录");
-  }
-  if (!res.ok) {
-    const d = (body && body.detail) || {};
-    const msg = d.message || (typeof d === "string" ? d : `HTTP ${res.status}`);
-    const err = new Error(msg);
-    err.code = d.code || `HTTP_${res.status}`;
-    err.status = res.status;
-    throw err;
-  }
-  return body;
-}
-
-async function logout() {
-  try {
-    await fetch("/api/auth/logout", { method: "POST" });
-  } catch (e) { /* 忽略 */ }
-  location.replace("/web/login.html");
-}
-
-function badge(status) {
-  return `<span class="badge ${status || "pending"}">${(status || "-").toUpperCase()}</span>`;
-}
 
 /* ---------------- 初始化 ---------------- */
 
@@ -155,6 +115,7 @@ async function onSuiteChange() {
     S.selected = new Set(S.plan.filter((t) => t.enabled).map((t) => t.test_id));
     $("plan-hint").textContent =
       `${d.total} 项，默认启用 ${d.enabled} 项；已选 ${S.selected.size} 项`;
+    await loadLastStatus(suite);
     renderPlan();
   } catch (e) {
     S.plan = [];
@@ -164,35 +125,84 @@ async function onSuiteChange() {
   }
 }
 
+/** 取各测试项上次的结论，用于"只看上次失败"。
+ *  按当前 suite 过滤，避免 v1.5 和 v2.0 的同名 id 互相干扰（17 / 17-2 这类）。 */
+async function loadLastStatus(suite) {
+  S.lastStatus = {};
+  try {
+    const d = await api("/api/stats/items?days=90");
+    for (const it of d.items || []) {
+      if (it.suite && suite && it.suite !== suite) continue;
+      if (it.last_status) S.lastStatus[it.test_id] = it.last_status;
+    }
+  } catch (e) {
+    S.lastStatus = {};      // 统计不可用不影响发起测试
+  }
+}
+
+function onPlanFilter() {
+  S.filter.q = $("plan-q").value || "";
+  S.filter.onlyFail = $("plan-onlyfail").checked;
+  renderPlan();
+}
+
+function visiblePlan() {
+  const q = S.filter.q.trim().toLowerCase();
+  return S.plan.filter((t) => {
+    if (S.filter.onlyFail && S.lastStatus[t.test_id] !== "FAIL") return false;
+    if (!q) return true;
+    return String(t.test_id).toLowerCase().includes(q)
+      || String(t.module || "").toLowerCase().includes(q);
+  });
+}
+
+function updatePlanHint(shown) {
+  const total = S.plan.length;
+  const filtered = shown !== total;
+  $("plan-filter-hint").textContent = filtered ? `显示 ${shown} / ${total} 项` : "";
+  $("plan-hint").textContent =
+    (filtered ? `显示 ${shown} / ${total} 项，` : "") + `已选 ${S.selected.size} 项`;
+}
+
 function renderPlan() {
   const box = $("test-list");
   if (!S.plan.length) {
     box.innerHTML = `<div class="empty">该套件没有测试项</div>`;
+    updatePlanHint(0);
     return;
   }
-  box.innerHTML = S.plan.map((t, i) => `
+  const list = visiblePlan();
+  if (!list.length) {
+    box.innerHTML = `<div class="empty">没有匹配的测试项${
+      S.filter.onlyFail ? "（该套件暂无失败记录）" : ""}</div>`;
+    updatePlanHint(0);
+    return;
+  }
+  box.innerHTML = list.map((t) => `
     <label class="test ${t.enabled ? "" : "inactive"}">
       <input type="checkbox" ${S.selected.has(t.test_id) ? "checked" : ""}
              onchange="toggleTest('${t.test_id}', this.checked)">
       <span class="tid">${t.test_id}</span>
-      <span class="mod" title="${t.module}">${t.module}</span>
+      <span class="mod" title="${esc(t.module)}">${esc(t.module)}</span>
       <span class="to">${t.timeout ?? "-"}s</span>
     </label>`).join("");
+  updatePlanHint(list.length);
 }
 
 function toggleTest(id, on) {
   if (on) S.selected.add(id); else S.selected.delete(id);
-  $("plan-hint").textContent = `已选 ${S.selected.size} / ${S.plan.length} 项`;
+  updatePlanHint(visiblePlan().length);
 }
 
 function selectAll(onlyEnabled) {
   if (onlyEnabled) {
-    S.selected = new Set(S.plan.filter((t) => t.enabled).map((t) => t.test_id));
+    // 只对"当前可见的项"全选，否则筛完再全选会把筛掉的也勾上，很反直觉
+    const ids = visiblePlan().filter((t) => t.enabled).map((t) => t.test_id);
+    S.selected = new Set(ids);
   } else {
     S.selected = new Set();
   }
   renderPlan();
-  $("plan-hint").textContent = `已选 ${S.selected.size} / ${S.plan.length} 项`;
 }
 
 function onStageChange() {
@@ -358,6 +368,12 @@ function renderRun(run) {
 
   const active = run.status === "pending" || run.status === "running";
   $("btn-stop").disabled = !active;
+
+  // 被中断的 KK 轮次可以续跑：DUT 上的 kk.py 可能还在跑，
+  // 重新跑一轮等于白等 9 小时，所以这里给一个显式入口
+  const stages = run.stages || [];
+  const canResume = run.status === "interrupted" && stages.includes("kk");
+  $("btn-resume").style.display = canResume ? "" : "none";
 }
 
 function startStream(runId, stage, offset) {
@@ -432,6 +448,22 @@ async function stopRun() {
     toast("已请求停止", "ok");
   } catch (e) {
     toast(`停止失败：${e.message}`, "err");
+  }
+}
+
+async function resumeRun() {
+  if (!S.runId) return;
+  if (!confirm(
+    "续跑 KK：接管 DUT 上仍在运行的 KK 进程，不会重新开始一轮老化。\n\n"
+    + "前提：这台 DUT 没有断电、没有换板、KK 包没有被删。\n"
+    + "如果 DUT 已经换过板，请改为重新发起测试。\n\n继续？"
+  )) return;
+  try {
+    await api(`/api/runs/${S.runId}/resume`, { method: "POST" });
+    toast("已提交续跑，正在接管", "ok");
+    await watchRun(S.runId);
+  } catch (e) {
+    toast(`续跑失败：${e.message}`, "err");
   }
 }
 

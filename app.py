@@ -32,6 +32,9 @@ from pydantic import BaseModel, Field
 
 import auth
 import log_decode
+import log_retention
+import lot_orchestrator
+import lots
 import planner
 import profiles
 import run_items
@@ -59,6 +62,7 @@ async def lifespan(app: FastAPI):
     path = init_db()
     runs.init_runs_db()
     run_items.init_run_items_db()
+    lots.init_lots_db()
     auth.init_auth_db()
     auth.purge_expired_sessions()
     auth.bootstrap_admin()
@@ -73,7 +77,13 @@ async def lifespan(app: FastAPI):
         print(f"[api] 已纠正 {reset} 条遗留的未完成任务（running/pending -> error）")
     if run_recover.get("recovered"):
         print(f"[api] 已纠正 {run_recover['recovered']} 条遗留的未完成 run")
+    # 批次阶段编排：FCT 全批结束后自动挑合格机位进 KK
+    lot_orchestrator.start()
+    # 日志保留：按天数清理过期轮次（40 台 × 5.9MB/批，不清理会吃满磁盘）
+    log_retention.start()
     yield
+    lot_orchestrator.stop()
+    log_retention.stop()
     run_manager.shutdown(wait=False)
     shutdown_executor(wait=False)
 
@@ -106,7 +116,18 @@ def _current_user(request: Request) -> Optional[Dict[str, Any]]:
 @app.middleware("http")
 async def auth_guard(request: Request, call_next):
     path = request.url.path
-    if path in PUBLIC_EXACT or path.startswith("/web"):
+    if path.startswith("/web"):
+        resp = await call_next(request)
+        # 前端资源必须每次向服务器校验，不能用启发式缓存。
+        # 起因（2026-11-28 实际故障）：前端从"每页各自实现"改成共用 common.js 后，
+        # 浏览器拿旧的 app.js（内含 const $）配新的 common.js（也声明 const $），
+        # 两个脚本一冲突就 SyntaxError，整个 app.js 不执行 ——
+        # 表现为页面框架还在、但套件下拉框/机位列表/历史记录全空。
+        # no-cache 不是"不缓存"，而是"每次带 ETag 来问"，内容没变仍是 304，
+        # 既有正确性又不浪费带宽。
+        resp.headers["Cache-Control"] = "no-cache, must-revalidate"
+        return resp
+    if path in PUBLIC_EXACT:
         return await call_next(request)
 
     user = auth.resolve_session(request.cookies.get(auth.SESSION_COOKIE))
@@ -433,6 +454,195 @@ def api_create_run(body: RunCreate, request: Request) -> Dict[str, Any]:
     }
 
 
+# ==================== 批次（Lot）：老化架整批上架 ====================
+
+class LotCreate(BaseModel):
+    """一次提交 N 台 DUT 作为一个批次。
+
+    与单台提交的区别只在「分组」：每台仍然是一条独立的 run，
+    执行链完全复用，批次只负责把它们捆在一起追踪。
+    """
+
+    dut_ids: List[str] = Field(..., description="本次上架的机位/槽位列表")
+    sns: Optional[Dict[str, str]] = Field(
+        default=None, description="{dut_id: SN}，formal 模式下每台各自的 SN")
+    name: Optional[str] = Field(default=None, description="批次名，为空自动按时间生成")
+    suite: Optional[str] = Field(default=None, description="不填则用各机位 profile 的默认 suite")
+    test_mode: str = Field(default="formal", description="formal | debug")
+    stages: Optional[List[str]] = Field(default=None, description="默认 ['fct']")
+    kk_version: Optional[str] = Field(default=None, description="moc15 | moc20")
+    test_ids: Optional[List[str]] = Field(default=None, description="为空表示跑 testplan 全部启用项")
+    skip_env_check: bool = Field(default=False, description="跳过 FCT 前置环境检查")
+    note: Optional[str] = Field(default=None, description="备注，如班次/工单号")
+
+
+@app.post("/api/lots", status_code=201)
+def api_create_lot(body: LotCreate, request: Request) -> Dict[str, Any]:
+    """整批提交。单台失败不影响其他机位，失败原因逐条返回。
+
+    这里刻意不做「一台失败就整批回滚」：40 槽位现场经常出现个别机位
+    未插板/网络未就绪，为了 2 台把另外 38 台打回去不划算。
+    """
+    user = _current_user(request)
+    if not auth.can_run(user):
+        raise _err(403, "FORBIDDEN", "无发起测试权限（需要 operator 及以上角色）")
+
+    # 去重但保序：前端可能勾选重复，顺序保留便于对照槽位表
+    seen = set()
+    dut_ids = []
+    for d in body.dut_ids or []:
+        d = (d or "").strip()
+        if d and d not in seen:
+            seen.add(d)
+            dut_ids.append(d)
+    if not dut_ids:
+        raise _err(400, "INVALID_LOT", "dut_ids 不能为空")
+    if len(dut_ids) > 200:
+        raise _err(400, "INVALID_LOT", "单批最多 200 台")
+
+    operator = (user or {}).get("username") or ""
+    name = (body.name or "").strip() or \
+        f"批次 {time.strftime('%Y-%m-%d %H:%M')}（{len(dut_ids)} 台）"
+
+    lot = lots.create_lot(
+        name=name, suite=body.suite or "", test_mode=body.test_mode,
+        stages=body.stages, kk_version=body.kk_version or "",
+        operator=operator, expected=len(dut_ids), note=body.note or "",
+    )
+
+    created: List[Dict[str, Any]] = []
+    errors: List[Dict[str, str]] = []
+
+    # 两段式编排：同时要 FCT 和 KK 时，**先只提交 FCT**。
+    # FCT 全批跑完后由 lot_orchestrator 挑出合格机位再提交 KK，
+    # 避免坏板白跑 9 小时。单跑 KK 或单跑 FCT 的批次按原样提交。
+    stage_list = [s for s in (body.stages or ["fct"]) if s]
+    two_phase = "fct" in stage_list and "kk" in stage_list
+    submit_stages = ["fct"] if two_phase else stage_list
+
+    for did in dut_ids:
+        try:
+            run = run_manager.submit_run(
+                dut_id=did,
+                suite=body.suite or "",
+                sn=(body.sns or {}).get(did, ""),
+                test_mode=body.test_mode,
+                stages=submit_stages,
+                kk_version=body.kk_version or "",
+                test_ids=body.test_ids,
+                operator=operator,
+                skip_env_check=body.skip_env_check,
+                lot_id=lot["id"],
+            )
+            created.append({"run_id": run["id"], "dut_id": did})
+        except Exception as exc:
+            errors.append({"dut_id": did, "message": str(exc)})
+
+    if not created:
+        # 一台都没提交成功：批次没有意义，删掉并整体报错
+        lots.delete_lot(lot["id"])
+        raise _err(400, "LOT_REJECTED",
+                   "所有机位都提交失败：" + "；".join(
+                       f"{e['dut_id']}: {e['message']}" for e in errors[:5]))
+
+    lot = lots.refresh_lot(lot["id"])
+    # 用户没指定名字时按实际成功台数命名（提交阶段可能有几台失败）
+    if not (body.name or "").strip():
+        name = f"批次 {time.strftime('%Y-%m-%d %H:%M')}（{len(created)} 台）"
+        lots.rename_lot(lot["id"], name)
+        lot["name"] = name
+    return {
+        "lot_id": lot["id"],
+        "name": lot["name"],
+        "status": lot["status"],
+        "created": created,
+        "errors": errors,
+        "counts": lot.get("counts", {}),
+        # 两段式批次：本次只提交了 FCT，KK 等 FCT 全批结束后自动开始
+        "phase": lot.get("phase"),
+        "deferred_stages": ["kk"] if two_phase else [],
+    }
+
+
+@app.get("/api/lots")
+def api_list_lots(
+    limit: int = Query(default=20, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> Dict[str, Any]:
+    data = lots.list_lots(limit=limit, offset=offset)
+    data["summary"] = lots.lots_summary()
+    return data
+
+
+@app.get("/api/lots/{lot_id}")
+def api_get_lot(lot_id: str) -> Dict[str, Any]:
+    lot = lots.get_lot(lot_id)
+    if lot is None:
+        raise _err(404, "LOT_NOT_FOUND", f"批次不存在: {lot_id}")
+    # 详情页每次都刷新一次：单页一次写，代价可接受，换来状态即时准确
+    lot = lots.refresh_lot(lot_id)
+    for r in lot.get("runs", []):
+        if r.get("error_msg"):
+            r["error_msg"] = _strip_ansi(r["error_msg"])
+    return lot
+
+
+#: 日志里用例的起止标记（TestRunner 固定格式）
+_CASE_START_RE = re.compile(r"Run Case\s*:\s*(\S+)\s+TEST,\s*case id\s*->\s*([\w-]+)")
+_CASE_END_RE = re.compile(r"Finish Case\s*:\s*(\S+)\s+TEST,\s*case id\s*->\s*([\w-]+)")
+
+#: 只读日志末尾这么多字节。KK 单份日志可达 6MB，整份解析会让列表接口卡死
+_TAIL_SCAN_BYTES = 16 * 1024
+
+
+def _latest_stage_log(run_id: str) -> Optional[Path]:
+    """该 run 最近被写入的阶段日志。"""
+    d = BASE_DIR / "logs" / "runs" / run_id
+    if not d.exists():
+        return None
+    files = [p for p in d.glob("*.log") if p.is_file()]
+    if not files:
+        return None
+    try:
+        return max(files, key=lambda p: p.stat().st_mtime)
+    except OSError:
+        return None
+
+
+def _parse_current_case(text: str) -> str:
+    """从日志片段里解析"正在执行哪个用例"。纯函数，便于单测。"""
+    last_start = None
+    last_end = -1
+    for m in _CASE_START_RE.finditer(text):
+        last_start = (m.start(), m.group(1), m.group(2))
+    for m in _CASE_END_RE.finditer(text):
+        last_end = m.start()
+
+    # 最后一条 Run 晚于最后一条 Finish → 这一个还在跑
+    if last_start and last_start[0] > last_end:
+        return f"{last_start[1]} ({last_start[2]})"
+    return ""
+
+
+def _current_case(run_id: str) -> str:
+    """从日志尾部推断"正在执行哪个用例"，格式 `DEMO_PASS (D-1)`。
+
+    读不到一律返回空串 —— 这是展示性信息，绝不能因为解析失败影响接口。
+    """
+    path = _latest_stage_log(run_id)
+    if path is None:
+        return ""
+    try:
+        size = path.stat().st_size
+        with open(path, "rb") as f:
+            f.seek(max(0, size - _TAIL_SCAN_BYTES))
+            chunk = f.read()
+        text, _ = log_decode.decode_chunk(chunk, final=True)
+    except OSError:
+        return ""
+    return _parse_current_case(text)
+
+
 @app.get("/api/runs")
 def api_list_runs(
     dut_id: Optional[str] = Query(default=None),
@@ -451,6 +661,9 @@ def api_list_runs(
     counts = run_items.count_items_for_runs([it["id"] for it in items])
     for it in items:
         it["items_count"] = counts.get(it["id"], 0)
+        # 只有正在跑的才需要"当前用例"，历史轮次读了也是空的，白费 IO
+        if it.get("status") == runs.RunStatus.RUNNING:
+            it["current_test"] = _current_case(it["id"])
     return {
         "total": runs.count_runs(dut_id=dut_id, status=status),
         "limit": limit, "offset": offset, "runs": items,
@@ -464,6 +677,8 @@ def api_get_run(run_id: str) -> Dict[str, Any]:
         raise _err(404, "RUN_NOT_FOUND", f"run 不存在: {run_id}")
     if run.get("error_msg"):
         run["error_msg"] = _strip_ansi(run["error_msg"])
+    if run.get("status") == runs.RunStatus.RUNNING:
+        run["current_test"] = _current_case(run_id)
     run["reports"] = _report_files(run.get("report_dir") or "")
     run["in_flight"] = run_manager.is_active(run_id)
     return run
@@ -481,6 +696,29 @@ def api_stop_run(run_id: str, request: Request) -> Dict[str, Any]:
         raise _err(409, "RUN_NOT_ACTIVE", f"run 已是终态: {run['status']}")
     ok = run_manager.stop_run(run_id)
     return {"ok": ok, "run_id": run_id, "message": "已请求停止，子进程将被强制终止"}
+
+
+@app.post("/api/runs/{run_id}/resume")
+def api_resume_run(run_id: str, request: Request) -> Dict[str, Any]:
+    """KK 断点续跑：接管 DUT 上仍在运行的 KK，不重新开始一轮老化。
+
+    只对被中断（interrupted）且含 KK 阶段的 run 生效。
+    MOC2.0 的 KK 要 9~10 小时，平台重启后 DUT 上的进程其实还活着，
+    这时重新跑一遍等于白等一晚。
+    """
+    user = _current_user(request)
+    if not auth.can_run(user):
+        raise _err(403, "FORBIDDEN", "无续跑权限（需要 operator 及以上角色）")
+    try:
+        run = run_manager.resume_run(run_id)
+    except run_manager.RunRequestError as exc:
+        raise _err(400, "RESUME_REJECTED", str(exc))
+    return {
+        "run_id": run["id"],
+        "status": run["status"],
+        "resume": run.get("resume"),
+        "message": "已重新提交，KK 阶段将以 --kk-resume 接管 DUT 上已有进程",
+    }
 
 
 def _align_to_line_start(path: Path, approx: int) -> int:
@@ -632,6 +870,44 @@ def api_run_items(run_id: str) -> Dict[str, Any]:
             run_items.parse_and_save_log(run_id, stage, _stage_log_path(run_id, stage))
         items = run_items.get_run_items(run_id)
     return {"run_id": run_id, "total": len(items), "items": items}
+
+
+# ==================== 日志保留 ====================
+
+@app.get("/api/logs/retention")
+def api_retention_status() -> Dict[str, Any]:
+    """查看保留策略与当前日志占用。"""
+    logs_dir = BASE_DIR / "logs"
+    total = 0
+    count = 0
+    try:
+        for p in logs_dir.rglob("*"):
+            if p.is_file():
+                count += 1
+                try:
+                    total += p.stat().st_size
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    st = log_retention.status()
+    st["log_files"] = count
+    st["log_size_mb"] = round(total / 1048576, 1)
+    return st
+
+
+@app.post("/api/logs/sweep")
+def api_logs_sweep(
+    days: int = Query(default=0, ge=0, le=3650,
+                      description="保留天数，0 表示用配置值"),
+    dry_run: bool = Query(default=True, description="只统计不删除"),
+    request: Request = None,
+) -> Dict[str, Any]:
+    """手动清理日志。默认 dry_run=true，先看会删什么再决定。"""
+    user = _current_user(request)
+    if not auth.can_admin(user):
+        raise _err(403, "FORBIDDEN", "需要管理员权限")
+    return log_retention.sweep(days=days or None, dry_run=dry_run)
 
 
 @app.get("/api/stats/items")

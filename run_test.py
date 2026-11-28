@@ -44,6 +44,18 @@ DRY_RUN = "--dry-run" in sys.argv
 #: 也不会执行 release_binding()，可能把 SN 留在已绑定状态。此处补上定义。
 SKIP_ENV_CHECK = "--skip-env-check" in sys.argv
 
+#: KK 断点续跑：跳过"部署 + 启动"，直接接管 DUT 上已经在跑的 KK 进程。
+#:
+#: 使用场景：MOC2.0 的 KK 要 9~10 小时，平台服务中途重启（或升级）后，
+#: DUT 上的 KK 进程其实还在跑（setsid nohup 启动，不受平台影响），
+#: 只是平台这边丢了轮询。用本参数重连即可继续等待并在结束时拉取报告，
+#: **不会重新开始一次 9 小时的老化**。
+#:
+#: wait_kk_finish() 内部用 is_kk_alive() 查 DUT 上的 kk.py 进程，
+#: 因此对"进程还在跑"和"已经跑完"两种情况都成立：
+#: 前者继续等，后者立即收尾拉报告。
+KK_RESUME = "--kk-resume" in sys.argv
+
 KK_CMD_OVERRIDE = None
 if "--kk-cmd" in sys.argv:
     idx = sys.argv.index("--kk-cmd")
@@ -279,7 +291,9 @@ def run_fct(suite=None, auto_install=False):
         cmd.extend(["--env-file", env_file])
 
     # 本轮存档目录: MOC_RUN_ID 透传给 TestRunner, 保证父/子进程日志目录命名一致
-    run_stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    # 编排层（web 提交）会通过 MOC_ROUND_STAMP 指定唯一标识，用于多 DUT 并发时
+    # 区分各自的轮次目录；不传时沿用当前时间，CLI 直接运行的命名格式保持不变。
+    run_stamp = os.environ.get("MOC_ROUND_STAMP") or datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     os.environ["MOC_RUN_ID"] = run_stamp
     fct_start = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     proc = subprocess.run(cmd, cwd=str(BASE_DIR))
@@ -407,7 +421,8 @@ def fetch_kk_report(ssh, cfg):
     import tarfile, io, tempfile
     remote_dir = cfg['kk_remote_dir']
     remote_kklog = f"{remote_dir}/kklog"
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    # 同 FCT: 编排层可指定 MOC_KK_STAMP 保证并发轮次目录唯一，缺省仍用当前时间
+    stamp = os.environ.get("MOC_KK_STAMP") or datetime.now().strftime("%Y%m%d_%H%M%S")
     # 按 KK 版本分目录: moc15→logs/MOC1_5_kk_run, moc20→logs/MOC2_0_kk_run
     local_dir = get_test_log_dir('kk_run', cfg.get('kk_version', 'moc20')) / get_round_dir_name(stamp)
     local_dir.mkdir(parents=True, exist_ok=True)
@@ -1054,27 +1069,33 @@ def run_kk():
     ssh = connect_dut(cfg)
     try:
         ssh.connect()
-        status = ensure_kk_deployed(ssh, cfg)
-        if status != "ok":
-            print(f"[KK] 检测到 DUT 上 {cfg['kk_remote_dir']} 不存在" if status == "missing" else f"[KK] 检测到 DUT 上 {cfg['kk_remote_dir']} 为空目录")
-            auto = cfg.get('kk_auto_deploy', True)
-            local_dir = cfg.get('kk_local_dir') or ""
-            if auto and local_dir and os.path.isdir(local_dir):
-                print("[KK] 自动部署本地包到 DUT...")
-                ok, info = deploy_kk(ssh, cfg)
-                if not ok:
-                    print(f"[KK] 自动部署失败: {info}")
+        if KK_RESUME:
+            # 续跑：完全不碰部署与启动，只接管已有进程
+            print("[KK] --kk-resume：跳过部署与启动，接管 DUT 上已有的 KK")
+            alive = is_kk_alive(ssh)
+            print(f"[KK] DUT 上 kk.py 进程：{'运行中，继续等待' if alive else '未检测到，直接拉取已有结果'}")
+        else:
+            status = ensure_kk_deployed(ssh, cfg)
+            if status != "ok":
+                print(f"[KK] 检测到 DUT 上 {cfg['kk_remote_dir']} 不存在" if status == "missing" else f"[KK] 检测到 DUT 上 {cfg['kk_remote_dir']} 为空目录")
+                auto = cfg.get('kk_auto_deploy', True)
+                local_dir = cfg.get('kk_local_dir') or ""
+                if auto and local_dir and os.path.isdir(local_dir):
+                    print("[KK] 自动部署本地包到 DUT...")
+                    ok, info = deploy_kk(ssh, cfg)
+                    if not ok:
+                        print(f"[KK] 自动部署失败: {info}")
+                        return 1
+                    print(f"[KK] {info}")
+                else:
+                    print("[KK] 未配置自动部署(或本地包目录不存在), 请先执行: python run_test.py --mode deploy")
+                    print(f"[KK] 或将 kingkong 包手动放到 DUT 的 {cfg['kk_remote_dir']}")
                     return 1
-                print(f"[KK] {info}")
-            else:
-                print("[KK] 未配置自动部署(或本地包目录不存在), 请先执行: python run_test.py --mode deploy")
-                print(f"[KK] 或将 kingkong 包手动放到 DUT 的 {cfg['kk_remote_dir']}")
+            ok, out = start_kk(ssh, cfg)
+            if not ok:
+                print(f"[KK] 启动失败, 输出:\n{out}")
                 return 1
-        ok, out = start_kk(ssh, cfg)
-        if not ok:
-            print(f"[KK] 启动失败, 输出:\n{out}")
-            return 1
-        print("[KK] 启动成功, 开始轮询...")
+            print("[KK] 启动成功, 开始轮询...")
         kk_start = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         result, local_dir = wait_kk_finish(ssh, cfg)
         kk_end = datetime.now().strftime("%Y-%m-%d %H:%M:%S")

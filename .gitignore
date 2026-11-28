@@ -20,6 +20,7 @@ data/api_env/
 data/sn_bind/
 data/material/
 data/runs/
+data/demo/flaky_count.txt
 
 # ========== 真实环境配置（含明文密码，只提交 *.example.yaml） ==========
 .env

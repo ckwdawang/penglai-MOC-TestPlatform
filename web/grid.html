@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>槽位看板 · MOC 测试平台</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+
+<header>
+  <h1>槽位看板</h1>
+  <span class="meta">
+    <span id="env-info">连接中…</span>
+    <span id="poll-info" class="muted"></span>
+    <span id="user-info"></span>
+    <a class="link" href="/web/">单台测试</a>
+    <a class="link" href="/web/stats.html">统计与对比</a>
+  </span>
+</header>
+
+<div class="toolbar grid-toolbar">
+  <div class="field">
+    <label>批次名</label>
+    <input type="text" id="lot-name" placeholder="留空按时间自动命名">
+  </div>
+  <div class="field">
+    <label>套件</label>
+    <select id="f-suite"></select>
+  </div>
+  <div class="field">
+    <label>模式</label>
+    <select id="f-mode">
+      <option value="debug">debug</option>
+      <option value="formal">formal</option>
+    </select>
+  </div>
+  <div class="field">
+    <label>阶段</label>
+    <span class="inline-checks">
+      <label><input type="checkbox" id="f-fct" checked> FCT</label>
+      <label><input type="checkbox" id="f-kk"> KK</label>
+    </span>
+  </div>
+  <div class="field">
+    <label>KK 版本</label>
+    <select id="f-kkver">
+      <option value="moc20">moc20</option>
+      <option value="moc15">moc15</option>
+    </select>
+  </div>
+  <div class="field">
+    <label>选项</label>
+    <span class="inline-checks">
+      <label><input type="checkbox" id="f-skipenv"> 跳过环境检查</label>
+    </span>
+  </div>
+  <div class="field actions">
+    <button id="btn-submit" onclick="submitLot()">提交选中</button>
+    <button class="ghost" onclick="selectAll()">全选</button>
+    <button class="ghost" onclick="clearAll()">清空</button>
+  </div>
+</div>
+
+<div class="scanbar">
+  <label for="scan-input">扫码填入</label>
+  <input type="text" id="scan-input" placeholder="扫一台自动填入下一个空槽位，回车确认" autocomplete="off">
+  <span id="scan-hint" class="muted"></span>
+</div>
+
+<section class="slots" id="slots">
+  <div class="slots-empty muted">加载中…</div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>批次记录</h2>
+    <span id="lot-summary" class="muted"></span>
+  </div>
+  <div id="lot-list"></div>
+</section>
+
+<div id="toast"></div>
+
+<!-- 槽位详情抽屉：就地看日志/报告/停止，避免跳页丢失看板状态 -->
+<div id="drawer-mask" class="drawer-mask" onclick="closeDrawer()"></div>
+<aside id="drawer" class="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div>
+      <div class="drawer-title">
+        <span id="dw-dut" class="mono"></span>
+        <span id="dw-status"></span>
+      </div>
+      <div id="dw-meta" class="muted"></div>
+    </div>
+    <button class="ghost" onclick="closeDrawer()" title="关闭（Esc）">×</button>
+  </div>
+
+  <div class="drawer-actions">
+    <button id="dw-resume" onclick="drawerResume()" style="display:none"
+            title="接管 DUT 上仍在运行的 KK，不会重新开始老化">续跑 KK</button>
+    <button id="dw-stop" class="danger" onclick="drawerStop()">停止</button>
+    <button id="dw-report" onclick="drawerReport()">打开报告</button>
+    <a id="dw-full" class="link" href="#" target="_blank" style="display:none">单台页</a>
+  </div>
+
+  <div id="dw-stages" class="stages"></div>
+  <div id="dw-error" class="hint" style="color:var(--err)"></div>
+
+  <div class="drawer-log-head">
+    <span>日志</span>
+    <span id="dw-log-hint" class="muted"></span>
+  </div>
+  <pre id="dw-log" class="drawer-log"></pre>
+</aside>
+
+<script src="/web/common.js"></script>
+<script src="/web/grid.js"></script>
+<script>
+/* 启动自检：前端脚本若因缓存混搭或加载失败而没执行，
+   页面只会停在“连接中…”，用户看不出原因。这里把它显式暴露出来。
+   必须是内联脚本 —— 不能依赖 common.js，因为要诊断的可能正是它。 */
+(function () {
+  function banner(msg, kind) {
+    var err = kind === "err";
+    var d = document.createElement("div");
+    d.style.cssText =
+      "background:" + (err ? "#fef2f2" : "#fffbeb") +
+      ";color:" + (err ? "#dc2626" : "#d97706") +
+      ";padding:10px 16px;font-size:13px;line-height:1.6;border-bottom:1px solid " +
+      (err ? "#fecaca" : "#fde68a");
+    d.textContent = msg;
+    if (document.body) document.body.insertBefore(d, document.body.firstChild);
+  }
+  window.addEventListener("error", function (e) {
+    if (e && e.target && e.target.tagName === "SCRIPT") {
+      banner("脚本加载失败：" + (e.target.src || "(未知)") + "　请按 Ctrl+F5 强制刷新。", "err");
+    } else if (e && e.message) {
+      banner("页面脚本报错：" + e.message + "　请按 F12 打开 Console 查看详情。", "err");
+    }
+  }, true);
+  setTimeout(function () {
+    if (typeof $ !== "function") {
+      banner("公共脚本 common.js 未生效（$ 未定义）。通常是浏览器缓存了旧版页面，"
+           + "请按 Ctrl+F5 强制刷新；仍无效请访问 /web/?v=2 绕过缓存。", "err");
+      return;
+    }
+    var el = document.getElementById("env-info");
+    if (el && el.textContent.indexOf("连接中") >= 0) {
+      banner("页面初始化未完成（仍停留在“连接中”）。请按 F12 查看 Console 报错。", "warn");
+    }
+  }, 6000);
+})();
+</script>
+
+</body>
+</html>

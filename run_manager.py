@@ -58,8 +58,13 @@ class RunRequestError(ValueError):
 def submit_run(dut_id: str, suite: str = "", sn: str = "",
                test_mode: str = "formal", stages: Optional[List[str]] = None,
                kk_version: str = "", test_ids: Optional[List[str]] = None,
-               operator: str = "", skip_env_check: bool = False) -> Dict[str, Any]:
-    """提交一轮测试，立即返回 run 记录（status=pending）。"""
+               operator: str = "", skip_env_check: bool = False,
+               lot_id: str = "") -> Dict[str, Any]:
+    """提交一轮测试，立即返回 run 记录（status=pending）。
+
+    lot_id 不为空时，该 run 归属某个批次（老化架整批上架场景），
+    run 结束时由 _on_done 触发批次状态重算。
+    """
     dut_id = (dut_id or "").strip()
     if not dut_id:
         raise RunRequestError("dut_id 不能为空")
@@ -100,6 +105,7 @@ def submit_run(dut_id: str, suite: str = "", sn: str = "",
             kk_version=kk_version, operator=operator,
             os_ip=os_ip, run_id=run_id,
             skip_env_check=bool(skip_env_check),
+            lot_id=lot_id,
         )
     except Exception:
         planner.cleanup_temp(run_id)   # 建表失败要回滚临时文件
@@ -132,6 +138,73 @@ def _on_done(run_id: str, fut: Any) -> None:
                                 finished_at=now_str())
         except Exception:
             pass
+
+    # 归属批次的 run 结束后重算批次状态（失败不影响主流程）
+    try:
+        cur = runs.get_run(run_id)
+        lot_id = (cur or {}).get("lot_id")
+        if lot_id:
+            import lots
+            lots.refresh_lot(lot_id)
+    except Exception as e:
+        print(f"[run_manager] 刷新批次状态失败 {run_id}: {type(e).__name__}: {e}")
+
+
+def resume_run(run_id: str) -> Dict[str, Any]:
+    """续跑一个被中断的 run（目前只用于 KK 断点续跑）。
+
+    为什么需要：MOC2.0 的 KK 要 9~10 小时，平台重启后 DUT 上的 kk.py
+    其实还在跑（setsid nohup），只是这边丢了轮询。重新跑一轮等于白等 9 小时。
+
+    做法：
+      1. 把 run 状态从 interrupted 改回 pending，打上 resume=1
+      2. 清掉 plan_suite（临时 suite 文件在上一轮结束时已删除，
+         留着会让 run_test.py 加载一个不存在的套件），回落到原始 suite
+      3. 阶段状态重置为 pending，重新提交到线程池
+
+    安全性：只允许 interrupted 且含 kk 阶段的 run，其他状态一律拒绝，
+    避免把已成功的轮次重跑一遍。
+    """
+    run = runs.get_run(run_id)
+    if run is None:
+        raise RunRequestError(f"run 不存在: {run_id}")
+
+    status = run.get("status")
+    if status != runs.RunStatus.INTERRUPTED:
+        raise RunRequestError(
+            f"只有被中断的 run 才能续跑，当前状态: {status}"
+        )
+    stages = run.get("stages") or []
+    if isinstance(stages, str):          # DB 里存的是逗号串，读出来已转成 list
+        stages = [s for s in stages.split(",") if s]
+    if "kk" not in stages:
+        raise RunRequestError("该 run 不含 KK 阶段，无需续跑")
+
+    runs.update_run(
+        run_id,
+        status=runs.RunStatus.PENDING,
+        plan_suite="",          # 回落用原始 suite
+        resume=1,
+        error_msg="",
+        finished_at=None,
+        report_dir="",
+    )
+    for st in runs.list_stages(run_id):
+        runs.update_stage(
+            run_id, st["stage"],
+            status=runs.StageStatus.PENDING,
+            exit_code=None, started_at=None, finished_at=None,
+        )
+
+    control = RunControl()
+    with _controls_lock:
+        _controls[run_id] = control
+    fut = get_pool().submit(execute_run, run_id, control)
+    fut.add_done_callback(lambda f: _on_done(run_id, f))
+
+    got = runs.get_run(run_id)
+    assert got is not None
+    return got
 
 
 def stop_run(run_id: str) -> bool:

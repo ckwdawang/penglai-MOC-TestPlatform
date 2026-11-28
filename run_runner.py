@@ -17,8 +17,9 @@
 import os
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import env_factory
 import planner
@@ -83,19 +84,69 @@ def _stage_cmd(stage: str, suite: str, run: Dict[str, Any]) -> List[str]:
     # 演示 / 调试场景：跳过 FCT 前置环境检查（run 记录里已登记，便于事后追溯）
     if run.get("skip_env_check") and stage == "fct":
         cmd.append("--skip-env-check")
+    # 断点续跑：接管 DUT 上已有的 KK 进程，不重新部署也不重新启动
+    if run.get("resume") and stage == "kk":
+        cmd.append("--kk-resume")
     return cmd
 
 
-def _detect_report_dir(started_at: str, sn: str) -> str:
-    """跑完反查本次的报告目录。
+def make_round_stamps(run_id: str) -> Dict[str, str]:
+    """为一轮测试生成各阶段的轮次目录标识。
 
-    run_test.py 内部自己生成轮次时间戳，外部无法预知目录名，只能扫最新目录。
-    优先匹配带 SN 前缀的目录（formal 模式下目录名是 <SN>_<时间戳>）。
+    尾部带完整 run_id，**唯一性由 run_id 保证**而不是靠时间戳：
+    老化架 40 槽位同时启动时，`%H-%M-%S` 完全可能落在同一秒，
+    而 debug 模式没有 SN 前缀，目录名会直接撞成同一个，报告互相覆盖。
+    也不用截断的 run_id 前缀 —— 12 位十六进制截成 6 位后，
+    40 个样本撞车的概率虽小但非零，产线上不能接受这种"概率上没问题"。
+    """
+    now = datetime.now()
+    return {
+        "fct": f"{now.strftime('%Y-%m-%d_%H-%M-%S')}_{run_id}",
+        "kk": f"{now.strftime('%Y%m%d_%H%M%S')}_{run_id}",
+    }
+
+
+#: 报告可能落在这四类目录（FCT 轮次 / KK 轮次，各按 MOC 版本分）
+_REPORT_TAGS = ("MOC2_0_kk_run", "MOC1_5_kk_run", "MOC2_0_runs", "MOC1_5_runs")
+
+
+def _detect_report_dir(started_at: str, sn: str,
+                       stamps: Sequence[str] = ()) -> str:
+    """定位本轮的报告目录。
+
+    **优先按轮次标识精确匹配目录名**：该标识由编排层生成、经环境变量传给
+    run_test.py，尾部含 run_id 前 6 位，因此多 DUT 并发时天然不重。
+    匹配不到才退回"按 mtime 扫最新目录"（兼容手工 CLI 跑出来的历史轮次）。
+
+    目录名形如 `<SN>_<stamp>` 或 `<stamp>`，所以用子串匹配而非 startswith。
+    传了标识却没匹配到，说明本轮没产出报告（如环境检查提前失败），
+    此时返回空串 —— **宁可显示"无报告"，也不能把别人的报告挂到本轮上**。
     """
     logs = BASE_DIR / "logs"
+
+    for stamp in stamps:
+        if not stamp:
+            continue
+        for tag in _REPORT_TAGS:
+            base = logs / tag
+            if not base.exists():
+                continue
+            for d in base.glob(f"*{stamp}*"):
+                if d.is_dir():
+                    try:
+                        return str(d.relative_to(BASE_DIR)).replace("\\", "/")
+                    except ValueError:
+                        return str(d)
+
+    if any(stamps):
+        # 给了标识却一个目录都没匹配上：本轮没产出报告（如环境检查提前失败）。
+        # 此时返回空，绝不下探到"扫最新目录"，否则会挂上别人的报告。
+        return ""
+
+    # 兜底（仅手工 CLI 场景，无标识可用）
     best: Optional[Path] = None
     best_mtime = 0.0
-    for tag in ("MOC1_5_runs", "MOC2_0_runs"):
+    for tag in _REPORT_TAGS:
         base = logs / tag
         if not base.exists():
             continue
@@ -138,6 +189,14 @@ def execute_run(run_id: str, control: RunControl) -> None:
     err_msg = ""
 
     runs.update_run(run_id, status=runs.RunStatus.RUNNING, started_at=now_str())
+
+    # 轮次目录标识：由本层生成并传给子进程，尾部带 run_id 前 6 位。
+    # 这是多 DUT 并发下"报告不串台"的唯一依据，务必在子进程启动前确定。
+    stamps = make_round_stamps(run_id)
+    try:
+        runs.update_run(run_id, round_stamp=stamps["fct"])
+    except Exception:
+        pass          # 字段缺失（老库未迁移）不应阻断执行
 
     try:
         prof = profiles.get_profile(run["dut_id"])
@@ -182,6 +241,13 @@ def execute_run(run_id: str, control: RunControl) -> None:
 
             log_path = run_dir / f"{stage}.log"
             cmd = _stage_cmd(stage, suite, run)
+            # 每个阶段各自的轮次标识，子进程据此生成目录名
+            if stage == "kk":
+                child_env["MOC_KK_STAMP"] = stamps["kk"]
+                child_env.pop("MOC_ROUND_STAMP", None)
+            else:
+                child_env["MOC_ROUND_STAMP"] = stamps["fct"]
+                child_env.pop("MOC_KK_STAMP", None)
             runs.update_stage(run_id, stage, status=runs.StageStatus.RUNNING,
                               started_at=now_str(), log_path=f"logs/runs/{run_id}/{stage}.log")
 
@@ -189,7 +255,9 @@ def execute_run(run_id: str, control: RunControl) -> None:
                 header = (f"\n{'=' * 70}\n[{now_str()}] stage={stage} suite={suite}\n"
                           f"[cmd] {' '.join(cmd)}\n"
                           f"[env] MOC_ENV_FILE={env_path}\n"
-                          f"[env] MOC_SN={sn or '(空)'}\n{'=' * 70}\n")
+                          f"[env] MOC_SN={sn or '(空)'}\n"
+                          f"[env] round_stamp={stamps.get(stage) or stamps['fct']}\n"
+                          f"{'=' * 70}\n")
                 logf.write(header.encode("utf-8", errors="replace"))
 
                 popen_kwargs: Dict[str, Any] = dict(
@@ -256,7 +324,11 @@ def execute_run(run_id: str, control: RunControl) -> None:
         report_dir = ""
         if final_status in (runs.RunStatus.PASS, runs.RunStatus.FAIL):
             try:
-                report_dir = _detect_report_dir(run.get("started_at") or "", sn)
+                # KK 优先：若两段都跑了，用户最关心最终的 KK 报告
+                report_dir = _detect_report_dir(
+                    run.get("started_at") or "", sn,
+                    stamps=[stamps["kk"], stamps["fct"]],
+                )
             except Exception:
                 report_dir = ""
 

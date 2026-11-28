@@ -1,6 +1,6 @@
 ## AGENTS\.md — 项目全局智能上下文
 
-> **最新修改时间**：2026-10-28（文档口径对齐：用例数/目录/路径以实际 testplan 与代码为准）
+> **最新修改时间**：2026-11-27（新增 Web 平台章节：批次模型、槽位看板、并发唯一性约束）
 
 ---
 
@@ -132,3 +132,205 @@ SN 扫码绑定与物料生成功能已实现并完成 dry-run 验证（debug/fo
 - 7、手册中的烧录、刷 BIOS、重启、拆装、更换备件等操作必须标注“需授权/人工确认”，不得写成平台自动执行步骤。
 
 
+---
+
+### 十一、Web 测试平台（2026-11-27）
+
+把 CLI 操作转为浏览器端：配置测试项、发起整轮 FCT+KK、实时看日志、出报告、按批次追踪。
+
+#### 1. 启动
+
+```bat
+cd C:/蓬莱测试平台
+py -3.9 app.py                       :: 默认 0.0.0.0:8000
+set MAX_CONCURRENT_RUNS=40 && py -3.9 app.py   :: 老化架整批上架时按槽位数调整
+```
+
+- 必须用 `py -3.9`（系统默认 python 是 3.14 空环境，缺 yaml）
+- 页面：`/web/`（单台）/ `/web/grid.html`（槽位看板）/ `/web/stats.html`（统计与对比）
+- 接口文档：`/docs`（需登录）
+
+#### 2. 页面分工
+
+| 页面 | 用于 |
+|---|---|
+| `/web/` | 单台深度调试：勾选测试项、看实时日志（SSE）、开报告 |
+| `/web/grid.html` | 老化架一屏看全部槽位、整批提交、扫码填 SN、批次记录 |
+| `/web/stats.html` | 测试项失败率聚合、两轮结果对比 |
+
+#### 2.1 前端结构（2026-11-27 重构）
+
+```
+web/common.js               公共层：$ / esc / toast / api / badge / logout / fmtTime
+web/app.js   + index.html   单台测试页
+web/grid.js  + grid.html    槽位看板
+web/stats.js + stats.html   统计对比
+web/style.css               全部样式（含响应式）
+```
+
+**三个页面共用 `common.js`，禁止再各写一套 `api/toast/esc`。**
+历史上三处各写一份，已经漂移：401 跳转方式不同（`replace` vs `href`）、
+错误对象有的带 `err.code` 有的不带、toast 时长 5000/3600 不一致。
+
+`common.js` 必须在业务脚本**之前**引入（普通 script，非 module，全局函数）。
+
+> **缓存约束（2026-11-28 故障后新增，勿删）**：`/web/*` 的所有响应由 `app.py` 的
+> `auth_guard` 中间件强制加 `Cache-Control: no-cache, must-revalidate`。
+> 起因：把各页 `const $` 抽到 `common.js` 后，浏览器拿旧 `app.js`（含 `const $`）
+> 配新 `common.js`（也声明 `const $`），两处同名顶层声明 → `SyntaxError` →
+> 整个 app.js 不执行，表现为"页面框架在、三个列表全空"，而后端 API 完全正常。
+> **新增或拆分前端文件时，务必意识到旧缓存会与新文件拼出非法组合。**
+
+**响应式断点**（`style.css` 末尾）：
+
+| 断点 | 变化 |
+|---|---|
+| `max-width: 1200px` | 主布局侧栏 300 → 240 |
+| `max-width: 900px` | 单列布局、顶栏换行、槽位网格 120px、批次行纵向排 |
+| `max-width: 640px` | 表单单列、槽位固定 2 列、日志区高度 clamp、测试项列宽收紧 |
+
+**看板轮询自适应**（`grid.js`）：有 running/pending → 3 秒；全空闲 → 30 秒；
+页面切后台停止轮询、切回来补一次。`/api/runs` 条数按 `机位数 × 2` 取
+（两段式批次每台有 FCT/KK 两条 run，固定 100 条在 40 台时不够用）。
+
+**槽位详情抽屉**（`grid.html` + `grid.js`）：点槽位卡片右侧滑出，就地看阶段进度、
+日志尾部（50KB）+ SSE 实时追加、报告、停止。Esc 或点遮罩关闭。
+目的：看板上发现异常后就地定位，避免跳单台页再跳回来丢勾选和滚动位置。
+卡片内容会被 `renderSlots` 反复重写，所以点击用**事件委托**绑在 `#slots` 上，
+并排除 `input/a/button` 的冒泡。
+
+**测试项筛选**（`index.html` + `app.js`）：搜索框（ID/模块名）+
+「只看上次失败」开关，数据来自 `/api/stats/items` 的 `last_status`，按当前 suite 过滤
+（避免 v1.5 与 v2.0 同名 id 互相干扰）。「全选启用项」只作用于**当前可见项**，
+否则筛完再全选会把筛掉的也勾上。
+
+#### 3. 编排方式（核心，勿改）
+
+**子进程调 `run_test.py` 两次**（`--mode fct` / `--mode kk`），复用既有执行内核。
+
+- `MOC_SN` 绕过扫码交互；`MOC_ENV_FILE` 隔离每台 DUT 的环境配置
+- **不能用 `--mode both`**：会 `input()` 卡死无 stdin 的后台进程
+- 勾选测试项靠临时 `config/test_plan__run_<id>.yaml` + `config/suites/_run_<id>.yaml`，跑完删除
+- `--skip-env-check` 仅演示/调试使用，默认关闭（结果不代表真实硬件）
+
+#### 4. 批次（Lot）模型
+
+老化架一次上架 N 台作为一个批次追踪，**批次不复制执行逻辑**，只给 runs 打 `lot_id` 标签。
+
+| 项 | 说明 |
+|---|---|
+| 表 | `lots`（id/name/suite/stages/**phase**/operator/status/expected）+ `runs.lot_id` |
+| 状态 | `pending` / `running` / `pass` / `fail` / `stopped`，**实时聚合推导**（`lots.derive_status`），不靠冗余字段 |
+| 阶段 | `phase`: `fct` → `kk` → `done`；不需要 KK 的批次直接为 `done` |
+| 单台失败 | **不回滚整批**：40 槽位现场常有几台未插板，逐条返回 `errors` 更实用 |
+| 全部失败 | 删除空批次并整体返回 400 |
+
+`POST /api/lots` 支持 `sns: {dut_id: SN}`，formal 模式下每台 SN 不同。
+
+#### 4.1 两段式编排（老化架的核心价值）
+
+同时选 FCT + KK 的批次，**提交时只创建 FCT 任务**，KK 推迟：
+
+```
+POST /api/lots (stages=["fct","kk"])
+  → 只提交 N 个 FCT run，lot.phase=fct，响应 deferred_stages=["kk"]
+  → lot_orchestrator 每 5 秒扫一次活跃批次
+  → FCT 全批结束 → 挑出 status=pass 的机位 → 只为它们创建 KK run
+  → lot.phase=kk → KK 全批结束 → done
+```
+
+**为什么必须这样做**：如果每台各自"FCT 完就 KK"，一块 SSD 挂了的板子会白跑 9 小时
+KK，机位时间白白浪费。全批先过 FCT 再统一老化，夜间一轮的产出完全不同。
+
+| 实现文件 | 职责 |
+|---|---|
+| `lot_orchestrator.py` | 守护线程 `advance()` 推进阶段，**幂等**（已存在 KK run 就只补状态不重建） |
+| `lots.runs_of_lot(lot_id, stage)` | 按 `stages` 字段区分 FCT 批 / KK 批 |
+| `lots._counts` | 按阶段分组：`fct{}` / `kk{}` + 顶层最终结果 |
+
+计数语义：`counts.fct` 与 `counts.kk` 分开统计（"FCT 40 台过 38，KK 38 台过 35"），
+顶层 `pass/fail` 给的是**最终结果**（有 KK 看 KK，无 KK 看 FCT）。
+
+#### 4.2 槽位卡片显示当前用例（2026-11-28）
+
+`grid.js` 在槽位卡片上显示「当前用例 + 已耗时」，仅 running/pending 时出现。
+
+- 后端：`app.py` 的 `_current_case(run_id)` 读日志**末尾 16KB**，用
+  `Run Case : X TEST` / `Finish Case : X TEST` 配对判断"最后一条 Run 晚于最后一条 Finish"
+  即当前正在跑。返回 `DEMO_SLOW (D-5)` 形式。
+- 只对 `status=running` 的 run 计算 —— 历史轮次读了也是空的，白费 IO。
+- 耗时由前端 `fmtElapsed(started_at)` 自己算，不必每秒请求。
+- 读不到一律返回空串：这是展示信息，不能影响接口本身。
+
+#### 4.3 KK 断点续跑（2026-11-28）
+
+MOC2.0 的 KK 要 9~10 小时。平台重启后 DUT 上的 `kk.py` 其实还在跑
+（`setsid nohup` 启动，不受平台影响），只是平台丢了轮询。重新跑一轮 = 白等一晚。
+
+| 层 | 实现 |
+|---|---|
+| `run_test.py` | 新增 `--kk-resume`：**跳过部署与启动**，直接 `wait_kk_finish` + 拉报告 |
+| `run_runner._stage_cmd` | `run["resume"] == 1` 且 stage=kk 时追加 `--kk-resume` |
+| `runs` 表 | 新增 `resume INTEGER DEFAULT 0` |
+| `run_manager.resume_run` | 仅 `interrupted` + 含 kk 可续跑；重置状态、**清空 plan_suite**（临时 suite 已删）、重置阶段后重新入池 |
+| `POST /api/runs/{id}/resume` | 前端按钮入口（单台页 + 看板抽屉，interrupted 时显示） |
+
+**为什么能接管**：`wait_kk_finish()` 用 `is_kk_alive(ssh)` 查 DUT 上的 `kk.py` 进程，
+不依赖平台内存状态。进程还在 → 继续等；已结束 → 立即拉报告。两种情况都成立。
+
+**前提（前端 confirm 已提示）**：DUT 未断电、未换板、KK 包未被删。换过板应重新发起测试。
+
+#### 4.4 日志保留策略（2026-11-28）
+
+40 台 × 5.9MB/批 ≈ 236MB，一天 3 批 ≈ 700MB，一个月 20GB —— 不清理会吃满磁盘，
+而磁盘满会让正在跑的测试莫名失败。
+
+| 项 | 说明 |
+|---|---|
+| 实现 | `log_retention.py`，守护线程：启动 60 秒后跑一次，之后每 6 小时 |
+| 默认 | `LOG_RETENTION_DAYS=30`（`0` 关闭），`LOG_RETENTION_INTERVAL` 可调 |
+| 范围 | `logs/runs/<run_id>/`、`logs/MOC{1_5,2_0}_{runs,kk_run}/` |
+| 安全 | **只删 DB 里已终态的 run**；只按目录 mtime 判断；拿不到 run 状态就整体跳过 |
+| 数据 | **数据库记录不删** —— 统计/对比/失败率仍可用，只是看不了原始日志 |
+| 接口 | `GET /api/logs/retention`（状态）、`POST /api/logs/sweep?days=&dry_run=`（admin，默认 dry_run） |
+
+#### 5. 并发唯一性（2026-11-27 修复，勿回退）
+
+- `run_test.py` 的 `run_stamp` / `stamp` 支持 `MOC_ROUND_STAMP` / `MOC_KK_STAMP` 环境变量覆盖
+- `run_runner.make_round_stamps()` 生成 `<时间戳>_<完整 run_id>`
+- **禁止用 run_id 前 6 位**：实测会撞（`abc123def456` 与 `abc123zzz999` 前 6 位相同）
+- **禁止并发时靠"扫 mtime 最新目录"定位报告**：会串台，属误判放行级事故
+- 标识匹配不到时返回空串（显示"无报告"），绝不回落到扫最新目录
+
+#### 6. 关键约束
+
+| 约束 | 原因 |
+|---|---|
+| DUT 独占锁按 **os_ip** 而非 dut_id | 同一台机器可能挂 MOC2.0 / MOC1.5 两个 profile |
+| 日志解码统一走 **`log_decode.py`** | 禁用"汉字个数打分"：mojibake（鑰楁椂=耗时）本身也是汉字且字数更多，必然误判 |
+| 鉴权用 Cookie Session 而非 JWT | SSE 的 `EventSource` 不能自定义 Header，Bearer 会让日志流 401 |
+| 密码哈希用 `hashlib.scrypt` | 纯标准库，不新增依赖 |
+| `paramiko` 告警过滤按 message | `CryptographyDeprecationWarning` 继承 UserWarning，`ignore::DeprecationWarning` 无效 |
+
+#### 7. 主要接口
+
+```
+GET  /api/duts                     机位列表（含 enabled / os_ip / 当前占用）
+GET  /api/plan?suite=              testplan 可勾选测试项
+POST /api/runs                     单台提交
+GET  /api/runs/{id}                含各阶段状态与报告目录
+GET  /api/runs/{id}/logs?tail=     增量日志（tail 用于首屏只取末尾）
+GET  /api/runs/{id}/stream         SSE 实时日志
+POST /api/runs/{id}/stop           中止（进程树强杀）
+POST /api/lots                     整批提交（dut_ids + sns）
+GET  /api/lots                     批次列表（带聚合计数）
+GET  /api/lots/{id}                批次详情（含各槽位 run）
+GET  /api/stats/items              测试项失败率聚合
+GET  /api/stats/compare?a=&b=      两轮结果对比
+```
+
+#### 8. 访问控制
+
+- 管理员预置、**不开放自助注册**：`py -3.9 auth.py create-user --name X --role operator`
+- 角色：`admin` / `operator` / `viewer`；发起测试与停止需 operator 及以上
+- `runs.operator` 自动取登录用户名，前端无需填写

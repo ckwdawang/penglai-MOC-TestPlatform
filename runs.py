@@ -55,7 +55,7 @@ class StageStatus:
 RUN_UPDATABLE = {
     "status", "exit_code", "log_dir", "report_dir", "error_msg",
     "started_at", "finished_at", "stages", "sn", "test_mode", "kk_version",
-    "plan_suite",
+    "plan_suite", "round_stamp", "lot_id", "resume",
 }
 #: run_stages 表允许被更新的列
 STAGE_UPDATABLE = {"status", "exit_code", "log_path", "started_at", "finished_at"}
@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS runs (
     operator    TEXT,
     error_msg   TEXT,
     skip_env_check INTEGER DEFAULT 0,
+    round_stamp TEXT,
+    lot_id      TEXT,
+    resume      INTEGER DEFAULT 0,
     created_at  TEXT,
     started_at  TEXT,
     finished_at TEXT
@@ -125,10 +128,23 @@ def init_runs_db() -> None:
         except sqlite3.OperationalError:
             # 老版本 SQLite 不支持部分索引，仅靠代码层校验
             pass
-        # 轻量迁移：老库没有 skip_env_check 列时补上（SQLite 不支持 IF NOT EXISTS 加列）
+        # 轻量迁移：老库没有 skip_env_check / round_stamp 列时补上
+        # （SQLite 不支持 IF NOT EXISTS 加列，只能用 table_info 判断）
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
         if "skip_env_check" not in cols:
             conn.execute("ALTER TABLE runs ADD COLUMN skip_env_check INTEGER DEFAULT 0")
+        if "round_stamp" not in cols:
+            # 本轮实际使用的轮次目录标识（logs/MOC*_runs/<SN>_<round_stamp>/）
+            # 多 DUT 并发时靠它定位报告，事后排查也靠它对上目录
+            conn.execute("ALTER TABLE runs ADD COLUMN round_stamp TEXT")
+        if "lot_id" not in cols:
+            # 所属批次（老化架整批上架时，一次提交的 N 台属于同一 lot）
+            conn.execute("ALTER TABLE runs ADD COLUMN lot_id TEXT")
+        if "resume" not in cols:
+            # KK 断点续跑标记：为 1 时 KK 阶段加 --kk-resume，
+            # 接管 DUT 上已在跑的进程，不重新开始一轮 9 小时的老化
+            conn.execute("ALTER TABLE runs ADD COLUMN resume INTEGER DEFAULT 0")
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_runs_lot ON runs(lot_id)")
 
 
 def new_run_id() -> str:
@@ -151,12 +167,14 @@ def create_run(dut_id: str, suite: str, sn: str = "", test_mode: str = "formal",
                stages: Optional[List[str]] = None, kk_version: str = "",
                operator: str = "", os_ip: str = "",
                plan_suite: str = "", run_id: str = "",
-               skip_env_check: bool = False) -> Dict[str, Any]:
+               skip_env_check: bool = False,
+               lot_id: str = "") -> Dict[str, Any]:
     """创建一轮测试（pending）。该 OS IP 已被占用时抛 ValueError。
 
     suite      : 用户选择的原始 suite（写进历史，便于阅读）
     plan_suite : 实际执行的 suite（勾选测试项时为临时 suite 名）
     run_id     : 允许外部预生成 id（便于先生成临时 plan 文件名）
+    lot_id     : 所属批次；为空表示单台提交
     """
     run_id = run_id or new_run_id()
     stage_list = stages or ["fct"]
@@ -175,11 +193,12 @@ def create_run(dut_id: str, suite: str, sn: str = "", test_mode: str = "formal",
             conn.execute(
                 "INSERT INTO runs (id, dut_id, os_ip, suite, plan_suite, sn, test_mode,"
                 " stages, kk_version, status, exit_code, log_dir, report_dir, operator,"
-                " error_msg, skip_env_check, created_at, started_at, finished_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,NULL,?,NULL,?,NULL,?,?,NULL,NULL)",
+                " error_msg, skip_env_check, lot_id, created_at, started_at, finished_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,NULL,?,NULL,?,NULL,?,?,?,NULL,NULL)",
                 (run_id, dut_id, os_ip or None, suite, plan_suite or suite, sn, test_mode,
                  ",".join(stage_list), kk_version, RunStatus.PENDING,
-                 f"logs/runs/{run_id}", operator, 1 if skip_env_check else 0, created),
+                 f"logs/runs/{run_id}", operator, 1 if skip_env_check else 0,
+                 lot_id or None, created),
             )
             for st in stage_list:
                 conn.execute(

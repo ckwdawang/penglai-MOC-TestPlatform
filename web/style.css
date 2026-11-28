@@ -248,3 +248,269 @@ a.link:hover { text-decoration: underline; }
 .login-msg.ok { color: var(--ok); }
 .hdr-user { color: var(--muted); font-size: 12px; }
 .hdr-user b { font-weight: 500; color: var(--text); }
+
+/* ==================== 槽位看板（老化架整批上架） ==================== */
+
+.toolbar.grid-toolbar {
+  margin: 0;
+  padding: 12px 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  gap: 18px;
+}
+
+.field.actions { display: flex; gap: 8px; align-items: flex-end; }
+.inline-checks { display: flex; gap: 12px; align-items: center; height: 26px; }
+.inline-checks label {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin: 0; color: var(--text); font-size: 13px;
+}
+button.ghost { background: var(--panel); color: var(--text); border: 1px solid var(--border); }
+
+/* 扫码条：产线连续扫 SN 的入口 */
+.scanbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 20px;
+  background: #fbfcfd;
+  border-bottom: 1px solid var(--border);
+}
+.scanbar label { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.scanbar input { flex: 1; max-width: 440px; }
+
+/* 槽位网格：40 格尽量一屏看完 */
+.slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  gap: 10px;
+  padding: 16px 20px;
+}
+.slots-empty { grid-column: 1 / -1; padding: 30px; text-align: center; }
+
+.slot {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px 6px;
+  min-height: 96px;
+  transition: box-shadow .12s, border-color .12s;
+}
+.slot:hover { box-shadow: 0 1px 6px rgba(0, 0, 0, .07); }
+.slot.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.slot.running { border-left-color: var(--accent); }
+.slot.pass { border-left-color: var(--ok); }
+.slot.fail { border-left-color: var(--err); }
+.slot.warn { border-left-color: var(--warn); }
+.slot.pending { border-left-color: #94a3b8; }
+
+.slot-top { display: flex; align-items: center; gap: 6px; }
+.slot-id {
+  font-size: 12px; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.slot-state {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 12px; color: var(--muted); margin-top: 5px;
+}
+.slot-state .dot { width: 7px; height: 7px; border-radius: 50%; background: #cbd5e1; flex: none; }
+.slot.running .dot { background: var(--accent); animation: slot-pulse 1.4s infinite; }
+.slot.pass .dot { background: var(--ok); }
+.slot.fail .dot { background: var(--err); }
+.slot.warn .dot { background: var(--warn); }
+@keyframes slot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+.slot-sn {
+  font-size: 11px; color: var(--muted); font-family: var(--mono);
+  margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.slot-actions { margin-top: 4px; display: flex; gap: 8px; font-size: 11px; min-height: 14px; }
+
+/* 批次列表 */
+.lot-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--border);
+}
+.lot-row:last-child { border-bottom: none; }
+.lot-main { display: flex; gap: 10px; align-items: center; overflow: hidden; }
+.lot-main .mono { font-size: 11px; color: var(--muted); }
+.lot-stats { display: flex; gap: 12px; align-items: center; font-size: 12px; white-space: nowrap; }
+.panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pad { padding: 12px 0; }
+.slot-fct {
+  margin-left: auto;
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #f1f3f5;
+  color: var(--muted);
+}
+.slot-fct.pass { background: #ecfdf3; color: var(--ok); }
+.slot-fct.fail, .slot-fct.error { background: #fef2f2; color: var(--err); }
+
+/* ==================== 响应式 ====================
+ * 产线会用平板（1024~1366）巡检，值班也可能用手机看结果。
+ * 此前一条 @media 都没有：主布局写死 300px + 1fr，窄屏直接横向溢出。
+ *
+ * 断点依据：
+ *   1200  侧栏开始显得挤（内容区不足 900）
+ *    900  平板竖屏 / 分屏，必须转单列
+ *    640  手机，表单单列、槽位两列
+ */
+
+@media (max-width: 1200px) {
+  .layout { grid-template-columns: 240px minmax(0, 1fr); }
+}
+
+@media (max-width: 900px) {
+  header { flex-wrap: wrap; row-gap: 6px; }
+  header .meta { margin-left: 0; flex-wrap: wrap; gap: 10px; }
+
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+  .grid3 { grid-template-columns: 1fr 1fr; }
+
+  /* 槽位看板：格子在平板上一行多放几个 */
+  .slots {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    padding: 12px;
+  }
+  .lot-row { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .lot-stats { flex-wrap: wrap; gap: 10px; }
+}
+
+@media (max-width: 640px) {
+  header { padding: 10px 12px; gap: 10px; }
+  header h1 { font-size: 14px; }
+
+  .layout { padding: 10px; gap: 10px; }
+  .panel { padding: 12px; }
+  .grid3, .grid2 { grid-template-columns: minmax(0, 1fr); }
+
+  /* 槽位固定两列：单列会让每格过宽、信息反而更散 */
+  .slots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px;
+  }
+  .slot { min-height: 88px; padding: 7px 8px 5px; }
+  .slot-id { font-size: 11px; }
+
+  .toolbar.grid-toolbar { padding: 10px; gap: 10px; }
+  .scanbar { flex-wrap: wrap; padding: 10px; }
+  .scanbar input { max-width: none; width: 100%; }
+
+  /* 日志区在小屏压缩，给操作按钮留出可视高度 */
+  #log { height: clamp(200px, 42vh, 300px); font-size: 11px; }
+
+  /* 测试项列表四列（勾选 / ID / 模块 / 超时）在窄屏会挤压，
+   * 收紧固定列宽，把空间让给模块名 */
+  .test {
+    grid-template-columns: 20px 50px minmax(0, 1fr) 44px;
+    gap: 5px;
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .tests { max-height: 240px; }
+}
+
+/* ==================== 槽位详情抽屉 ====================
+ * 目的：看板上发现某台异常时，就地看日志/报告/停止，
+ * 不用跳到单台页再跳回来（跳一次就丢勾选和滚动位置）。
+ */
+
+.drawer-mask {
+  position: fixed; inset: 0;
+  background: rgba(15, 23, 42, .28);
+  opacity: 0; pointer-events: none;
+  transition: opacity .16s ease;
+  z-index: 40;
+}
+.drawer-mask.show { opacity: 1; pointer-events: auto; }
+
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0;
+  width: 480px; max-width: 100vw;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  transform: translateX(100%);
+  transition: transform .2s ease;
+  z-index: 41;
+  display: flex; flex-direction: column;
+  padding: 12px 16px 14px;
+  gap: 10px;
+  overflow: hidden;
+}
+.drawer.open { transform: none; }
+
+.drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.drawer-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; }
+.drawer-actions { display: flex; align-items: center; gap: 8px; }
+.drawer-actions button { padding: 4px 10px; font-size: 12px; }
+
+.drawer-log-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; color: var(--muted); }
+
+.drawer-log {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  background: #0f172a;
+  color: #d6deeb;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 8px 10px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 640px) {
+  .drawer { width: 100vw; padding: 10px 12px 12px; }
+}
+
+/* 测试项筛选栏 */
+.plan-filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.plan-filter input[type="search"] {
+  flex: 1;
+  min-width: 150px;
+  max-width: 280px;
+}
+.plan-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.plan-toggle input { margin: 0; }
+
+/* 槽位卡片：当前用例 + 已耗时（仅运行中显示） */
+.slot-sub {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 11px;
+  min-width: 0;
+}
+.slot-case {
+  color: var(--accent);
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.slot-elapsed { color: var(--muted); font-family: var(--mono); flex: none; }

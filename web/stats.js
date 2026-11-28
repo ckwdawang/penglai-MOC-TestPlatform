@@ -1,46 +1,8 @@
 /* MOC 测试平台 · 统计页（原生 JS，无构建工具） */
 
-const $ = (id) => document.getElementById(id);
+/* 基础工具（$ / esc / toast / api / badge / logout / fmtTime）来自 common.js */
+
 let CMP = null;
-
-function esc(s) {
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-let toastTimer = null;
-function toast(msg, kind) {
-  const el = $("toast");
-  el.textContent = msg;
-  el.className = "show " + (kind || "ok");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = ""; }, 5000);
-}
-
-async function api(path) {
-  const res = await fetch(path);
-  let body = null;
-  try { body = await res.json(); } catch (e) { /* ignore */ }
-  if (res.status === 401) {
-    const next = encodeURIComponent(location.pathname + location.search);
-    location.replace(`/web/login.html?next=${next}`);
-    throw new Error("未登录");
-  }
-  if (!res.ok) {
-    const d = (body && body.detail) || {};
-    throw new Error(d.message || `HTTP ${res.status}`);
-  }
-  return body;
-}
-
-async function logout() {
-  try {
-    await fetch("/api/auth/logout", { method: "POST" });
-  } catch (e) { /* ignore */ }
-  location.replace("/web/login.html");
-}
-
 function rateClass(rate) {
   if (rate >= 50) return "rate-bad";
   if (rate > 0) return "rate-warn";
