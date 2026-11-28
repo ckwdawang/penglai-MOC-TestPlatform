@@ -25,6 +25,22 @@ from typing import Any, Dict, List, Optional
 from db import get_conn, now_str
 
 
+class DutBusyError(ValueError):
+    """DUT 已被一个未结束的 run 占用。
+
+    为什么单独定义：批次提交时，"这台正在跑"和"这台配置错了"是两种完全不同的
+    情况 —— 前者应当**跳过并继续其他机位**，后者是真错误需要人工修配置。
+    两者都退化成 ValueError 的话，调用方只能靠匹配错误文案来区分，太脆。
+
+    仍继承 ValueError，保持既有 `except ValueError` 调用方不受影响。
+    """
+
+    def __init__(self, message: str, dut_id: str = "", holder_run: str = ""):
+        super().__init__(message)
+        self.dut_id = dut_id
+        self.holder_run = holder_run
+
+
 class RunStatus:
     PENDING = "pending"
     RUNNING = "running"
@@ -182,10 +198,11 @@ def create_run(dut_id: str, suite: str, sn: str = "", test_mode: str = "formal",
 
     occupied = get_active_run(os_ip=os_ip) if os_ip else get_active_run(dut_id=dut_id)
     if occupied:
-        raise ValueError(
+        raise DutBusyError(
             f"{os_ip or dut_id} 正在执行 run {occupied['id']}"
             f"（{occupied['dut_id']}，{occupied['status']}，"
-            f"开始于 {occupied.get('started_at') or occupied['created_at']}）"
+            f"开始于 {occupied.get('started_at') or occupied['created_at']}）",
+            dut_id=dut_id, holder_run=occupied["id"],
         )
 
     try:
@@ -208,7 +225,7 @@ def create_run(dut_id: str, suite: str, sn: str = "", test_mode: str = "formal",
                 )
     except sqlite3.IntegrityError:
         # 并发下单时由部分唯一索引兜住
-        raise ValueError(f"{os_ip or dut_id} 已有未结束的测试在运行")
+        raise DutBusyError(f"{os_ip or dut_id} 已有未结束的测试在运行", dut_id=dut_id)
 
     run = get_run(run_id)
     assert run is not None

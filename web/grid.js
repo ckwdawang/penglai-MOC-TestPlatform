@@ -12,6 +12,7 @@
 
 const S = {
   duts: [],
+  dutById: {},         // dut_id -> 机位信息（分组时查默认套件）
   runByDut: {},        // dut_id -> 最新一条 run
   fctByDut: {},        // dut_id -> 该机位最近一次 FCT run（KK 阶段仍要显示 FCT 结果）
   lotByRun: {},        // run_id -> lot_id（用于跳转）
@@ -35,6 +36,8 @@ async function loadSuites() {
 async function loadDuts() {
   const d = await api("/api/duts");
   S.duts = (d.duts || []).filter((x) => x.enabled);
+  S.dutById = {};
+  for (const x of S.duts) S.dutById[x.dut_id] = x;
 }
 
 async function loadRuns() {
@@ -143,9 +146,11 @@ function renderSlots() {
            <span class="slot-elapsed">${esc(fmtElapsed(st.run.started_at))}</span>
          </div>`
       : "";
-    return `<div class="slot ${st.key} ${on ? "on" : ""}" data-dut="${esc(dut.dut_id)}">
+    return `<div class="slot ${st.key} ${on ? "on" : ""} ${dut.busy ? "busy" : ""}" data-dut="${esc(dut.dut_id)}">
       <div class="slot-top">
-        <input type="checkbox" ${on ? "checked" : ""} onclick="toggleSel('${esc(dut.dut_id)}', this.checked)">
+        <input type="checkbox" ${dut.busy ? "disabled" : ""} ${on ? "checked" : ""}
+               title="${dut.busy ? "正在执行测试，无法提交新任务" : ""}"
+               onclick="toggleSel('${esc(dut.dut_id)}', this.checked)">
         <span class="slot-id mono" title="${esc(dut.os_ip || "")}">${esc(dut.dut_id)}</span>
       </div>
       <div class="slot-state"><span class="dot"></span>${esc(st.label)}${fctTag}</div>
@@ -162,15 +167,25 @@ function renderSlots() {
 /* ---------------- 选择 ---------------- */
 
 function toggleSel(dut, on) {
+  // checkbox 已 disabled，这里再挡一层：程序化调用或状态过期时也不能选中占用的机位
+  const d = S.dutById[dut];
+  if (on && d && d.busy) {
+    toast(`${dut} 正在执行测试，无法加入本批次`, "err");
+    renderSlots();
+    return;
+  }
   if (on) S.selected.add(dut); else S.selected.delete(dut);
   renderSlots();
   updateSubmitBtn();
 }
 
 function selectAll() {
-  S.selected = new Set(S.duts.map((d) => d.dut_id));
+  // 只选可下发的机位：占用中的勾上也提交不了，还会让"全选"名不副实
+  S.selected = new Set(S.duts.filter((d) => !d.busy).map((d) => d.dut_id));
   renderSlots();
   updateSubmitBtn();
+  const skipped = S.duts.filter((d) => d.busy).length;
+  if (skipped) toast(`已排除 ${skipped} 台正在执行的机位`, "ok");
 }
 
 function clearAll() {
@@ -179,10 +194,59 @@ function clearAll() {
   updateSubmitBtn();
 }
 
+/* ---------------- 按套件自动分组 ----------------
+ * 一个批次只能有一个 suite 和一个 kk_version。而 kk_version 直接决定 KK 包和
+ * 老化时长（MOC1.5 约 4 小时、MOC2.0 约 9~10 小时），混架硬塞进一个批次
+ * 会让一半板子跑错版本。
+ *
+ * 规则：
+ *   - 用户显式选了套件 → 视为"强制统一"，不拆分（他自己负责）
+ *   - 套件留「各机位默认」→ 按各 profile 的 suite 自动拆成多个批次
+ *   - 每个批次按套件推断 kk_version（v1.5→moc15，其余→moc20）
+ */
+
+function kkVersionFor(suite) {
+  const s = String(suite || "").toLowerCase();
+  if (s.includes("1.5") || s.includes("moc15") || s.includes("v1_5")) return "moc15";
+  return "moc20";
+}
+
+function computeGroups() {
+  // 占用中的机位一律不参与分组（勾选时已禁用，这里再兜一层，
+  // 防止"勾选后该机位被另一个页面提交了"这种竞态）
+  const ids = Array.from(S.selected).filter((id) => !(S.dutById[id] || {}).busy);
+  const chosen = $("f-suite").value;
+  if (chosen) {
+    return { groups: ids.length ? [{ suite: chosen, duts: ids }] : [], noSuite: [] };
+  }
+  const map = new Map();
+  const noSuite = [];
+  for (const id of ids) {
+    const s = (S.dutById[id] || {}).suite || "";
+    if (!s) {
+      noSuite.push(id);
+      continue;
+    }
+    if (!map.has(s)) map.set(s, []);
+    map.get(s).push(id);
+  }
+  return { groups: Array.from(map, ([suite, ds]) => ({ suite, duts: ds })), noSuite };
+}
+
 function updateSubmitBtn() {
   const n = S.selected.size;
   $("btn-submit").textContent = n ? `提交选中 ${n} 台` : "提交选中";
   $("btn-submit").disabled = n === 0;
+
+  const { groups, noSuite } = computeGroups();
+  const parts = [];
+  if (groups.length > 1) {
+    parts.push(`将拆为 ${groups.length} 批：`
+      + groups.map((g) => `${g.suite} ${g.duts.length} 台`).join(" · "));
+  }
+  if (noSuite.length) parts.push(`${noSuite.length} 台未配置默认套件`);
+  $("group-hint").textContent = parts.join("；");
+  $("group-hint").className = "group-hint" + (noSuite.length ? " warn" : "");
 }
 
 /* ---------------- 扫码填入 ---------------- */
@@ -215,7 +279,6 @@ function bindScan() {
 
 async function submitLot() {
   if (!S.selected.size) return;
-  const duts = Array.from(S.selected);
   const stages = [];
   if ($("f-fct").checked) stages.push("fct");
   if ($("f-kk").checked) stages.push("kk");
@@ -223,44 +286,87 @@ async function submitLot() {
     toast("至少要选一个阶段", "err");
     return;
   }
+
+  const { groups, noSuite } = computeGroups();
+  if (noSuite.length) {
+    toast(`这些机位没有配置默认套件：${noSuite.slice(0, 3).join("、")}`
+      + `${noSuite.length > 3 ? " 等" : ""}，请在 profile 里补 suite 或手动指定套件`, "err");
+    return;
+  }
+  if (!groups.length) return;
+
   const mode = $("f-mode").value;
   const sns = {};
-  for (const d of duts) if (S.sns[d]) sns[d] = S.sns[d];
+  for (const d of S.selected) if (S.sns[d]) sns[d] = S.sns[d];
 
   if (mode === "formal") {
-    const missing = duts.filter((d) => !sns[d]);
+    const missing = Array.from(S.selected).filter((d) => !sns[d]);
     if (missing.length) {
       toast(`formal 模式需要 SN：还有 ${missing.length} 台未填（${missing.slice(0, 3).join(", ")}…）`, "err");
       return;
     }
   }
 
+  const chosenKk = $("f-kkver").value;
+  const baseName = $("lot-name").value.trim();
+
   $("btn-submit").disabled = true;
+  const created = [];
+  const failures = [];
   try {
-    const r = await api("/api/lots", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        dut_ids: duts,
-        sns: Object.keys(sns).length ? sns : null,
-        name: $("lot-name").value.trim() || null,
-        suite: $("f-suite").value || null,
-        test_mode: mode,
-        stages,
-        kk_version: stages.includes("kk") ? $("f-kkver").value : null,
-        skip_env_check: $("f-skipenv").checked,
-      }),
-    });
-    const ok = (r.created || []).length;
-    const bad = (r.errors || []).length;
-    toast(bad
-      ? `批次 ${r.lot_id} 已创建：${ok} 台提交成功，${bad} 台失败`
-      : `批次 ${r.lot_id} 已创建：${ok} 台全部提交成功`,
-      bad ? "" : "ok");
+    for (const g of groups) {
+      const kkver = stages.includes("kk") ? (chosenKk || kkVersionFor(g.suite)) : null;
+      const name = baseName
+        ? (groups.length > 1 ? `${baseName} · ${g.suite}` : baseName)
+        : null;
+      try {
+        const r = await api("/api/lots", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            dut_ids: g.duts,
+            sns: Object.keys(sns).length ? sns : null,
+            name,
+            suite: g.suite,
+            test_mode: mode,
+            stages,
+            kk_version: kkver,
+            skip_env_check: $("f-skipenv").checked,
+          }),
+        });
+        created.push({
+          suite: g.suite,
+          lot: r.lot_id,
+          ok: (r.created || []).length,
+          bad: (r.errors || []).length,
+          skipped: (r.skipped || []).length,
+        });
+      } catch (e) {
+        failures.push(`${g.suite}: ${e.message}`);
+      }
+    }
+
+    if (failures.length && !created.length) {
+      toast(`提交失败：${failures.join("；")}`, "err");
+    } else if (failures.length) {
+      toast(`部分成功：${created.map((c) => `${c.suite} ${c.ok}台`).join(" · ")}；失败 ${failures.join("；")}`, "err");
+    } else {
+      const totalOk = created.reduce((a, c) => a + c.ok, 0);
+      const totalSkip = created.reduce((a, c) => a + c.skipped, 0);
+      const totalBad = created.reduce((a, c) => a + c.bad, 0);
+
+      let msg = created.length === 1
+        ? `批次 ${created[0].lot}：${totalOk} 台已提交（${created[0].suite}）`
+        : `已创建 ${created.length} 个批次：` + created.map((c) => `${c.suite} ${c.ok}台`).join(" · ");
+      const extra = [];
+      if (totalSkip) extra.push(`跳过 ${totalSkip} 台（正在执行）`);
+      if (totalBad) extra.push(`${totalBad} 台配置有误`);
+      if (extra.length) msg += `，${extra.join("，")}`;
+
+      toast(msg, totalBad ? "err" : "ok");
+    }
     S.sns = {};
     await refresh();
-  } catch (e) {
-    toast(`提交失败：${e.message}`, "err");
   } finally {
     $("btn-submit").disabled = false;
     updateSubmitBtn();
@@ -339,6 +445,83 @@ async function applyLotFromUrl() {
 
 const DW = { runId: null, stage: "", offset: 0, es: null };
 
+/* 首屏日志取末尾 200KB（原 50KB）。加了拖拽调宽之后一屏能放更多行，
+ * 50KB 大约 500 行，滚动两下就到底；200KB 约 2000 行，排查够用。
+ * KK 单份日志可达 6MB，不能默认全量拉。 */
+const DW_TAIL = 204800;
+const DW_TAIL_HINT = "仅显示末尾 200KB";
+
+/* ---------------- 抽屉宽度拖拽 ----------------
+ * 默认宽度由 CSS clamp() 决定（62vw）；用户拖动后写 localStorage，
+ * 下次打开沿用。双击手柄恢复默认。
+ */
+const DW_W_KEY = "moc_drawer_width";
+
+function applyDrawerWidth() {
+  const el = $("drawer");
+  if (!el) return;
+  // 小屏走 CSS 的 88vw / 100vw，内联宽度会把媒体查询压掉
+  if (window.innerWidth <= 900) {
+    el.style.width = "";
+    return;
+  }
+  let w = 0;
+  try {
+    w = parseInt(localStorage.getItem(DW_W_KEY) || "0", 10) || 0;
+  } catch (e) {
+    w = 0;
+  }
+  if (w > 0) {
+    el.style.width = Math.max(420, Math.min(w, window.innerWidth - 80)) + "px";
+  } else {
+    el.style.width = "";
+  }
+}
+
+function bindDrawerResizer() {
+  const bar = $("dw-resizer");
+  const el = $("drawer");
+  if (!bar || !el) return;
+
+  let startX = 0;
+  let startW = 0;
+
+  const onMove = (e) => {
+    const dx = startX - (e.touches ? e.touches[0].clientX : e.clientX);
+    // 上限留 80px，避免把整个看板挤没；下限 420px，不然日志没法读
+    const maxW = window.innerWidth - 80;
+    const w = Math.max(420, Math.min(startW + dx, maxW));
+    el.style.width = w + "px";
+  };
+
+  const onUp = () => {
+    document.body.classList.remove("dw-resizing");
+    el.classList.remove("resizing");
+    document.removeEventListener("mousemove", onMove);
+    document.removeEventListener("mouseup", onUp);
+    try {
+      localStorage.setItem(DW_W_KEY, String(parseInt(el.style.width, 10) || 0));
+    } catch (e) { /* 隐私模式下写不了，忽略 */ }
+  };
+
+  bar.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    startX = e.clientX;
+    startW = el.getBoundingClientRect().width;
+    document.body.classList.add("dw-resizing");
+    el.classList.add("resizing");     // 拖动期间关掉 0.2s 过渡，否则跟手性差
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  });
+
+  bar.addEventListener("dblclick", () => {
+    try {
+      localStorage.removeItem(DW_W_KEY);
+    } catch (e) { /* 忽略 */ }
+    el.style.width = "";
+  });
+}
+
 function closeDwStream() {
   if (DW.es) {
     DW.es.close();
@@ -368,6 +551,7 @@ async function openDrawer(dutId) {
   $("dw-error").textContent = "";
   $("dw-log").textContent = "";
   $("dw-log-hint").textContent = "";
+  $("dw-log-all").style.display = "none";
   $("dw-stop").disabled = true;
   $("dw-report").style.display = "none";
   $("dw-full").style.display = run ? "" : "none";
@@ -439,18 +623,44 @@ async function loadDrawerLog(stage) {
   DW.stage = stage;
   DW.offset = 0;
   $("dw-log").textContent = "";
+  $("dw-log-all").style.display = "none";
   $("dw-log-hint").textContent = "加载中…";
   try {
     const d = await api(
-      `/api/runs/${DW.runId}/logs?stage=${encodeURIComponent(stage)}&offset=0&tail=51200`
+      `/api/runs/${DW.runId}/logs?stage=${encodeURIComponent(stage)}&offset=0&tail=${DW_TAIL}`
     );
     $("dw-log").textContent = d.content || "(该阶段还没有输出)";
     DW.offset = d.next_offset || 0;
-    $("dw-log-hint").textContent = d.truncated ? "仅显示末尾 50KB" : "";
+    $("dw-log-hint").textContent = d.truncated ? DW_TAIL_HINT : "";
+    // 被截断时给「加载全部」，6MB 的 KK 日志只在用户主动点时才拉
+    $("dw-log-all").style.display = d.truncated ? "" : "none";
     $("dw-log").scrollTop = $("dw-log").scrollHeight;
     if (!d.finished) startDwStream();
   } catch (e) {
     $("dw-log-hint").textContent = `加载失败：${e.message}`;
+  }
+}
+
+/* 只在用户点「加载全部」时才拉完整日志，并保持实时流不中断 */
+async function drawerLoadFullLog() {
+  if (!DW.runId || !DW.stage) return;
+  const btn = $("dw-log-all");
+  btn.disabled = true;
+  btn.textContent = "加载中…";
+  const keepStream = !!(DW.es);
+  try {
+    const d = await api(
+      `/api/runs/${DW.runId}/logs?stage=${encodeURIComponent(DW.stage)}&offset=0`
+    );
+    $("dw-log").textContent = d.content || "(该阶段还没有输出)";
+    if (!keepStream) DW.offset = d.next_offset || DW.offset;
+    $("dw-log-hint").textContent = `${(d.content || "").length.toLocaleString()} 字符（完整）`;
+  } catch (e) {
+    $("dw-log-hint").textContent = `加载失败：${e.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "加载全部";
+    btn.style.display = "none";     // 已经全量，按钮没必要留着
   }
 }
 
@@ -544,6 +754,9 @@ async function init() {
   await refresh();
   bindScan();
   bindDrawer();
+  bindDrawerResizer();
+  applyDrawerWidth();
+  window.addEventListener("resize", applyDrawerWidth);
   updateSubmitBtn();
   await applyLotFromUrl();
   scheduleNextPoll();

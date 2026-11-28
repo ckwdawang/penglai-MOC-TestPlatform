@@ -29,7 +29,7 @@
   </div>
   <div class="field">
     <label>套件</label>
-    <select id="f-suite"></select>
+    <select id="f-suite" onchange="updateSubmitBtn()"></select>
   </div>
   <div class="field">
     <label>模式</label>
@@ -62,6 +62,7 @@
     <button id="btn-submit" onclick="submitLot()">提交选中</button>
     <button class="ghost" onclick="selectAll()">全选</button>
     <button class="ghost" onclick="clearAll()">清空</button>
+    <span id="group-hint" class="group-hint"></span>
   </div>
 </div>
 
@@ -88,6 +89,7 @@
 <!-- 槽位详情抽屉：就地看日志/报告/停止，避免跳页丢失看板状态 -->
 <div id="drawer-mask" class="drawer-mask" onclick="closeDrawer()"></div>
 <aside id="drawer" class="drawer" aria-hidden="true">
+  <div class="drawer-resizer" id="dw-resizer" title="拖动调整宽度（双击恢复默认）"></div>
   <div class="drawer-head">
     <div>
       <div class="drawer-title">
@@ -112,7 +114,11 @@
 
   <div class="drawer-log-head">
     <span>日志</span>
-    <span id="dw-log-hint" class="muted"></span>
+    <span class="drawer-log-tools">
+      <span id="dw-log-hint" class="muted"></span>
+      <button class="ghost" id="dw-log-all" onclick="drawerLoadFullLog()"
+              style="display:none;padding:2px 8px;font-size:11px">加载全部</button>
+    </span>
   </div>
   <pre id="dw-log" class="drawer-log"></pre>
 </aside>

@@ -82,6 +82,10 @@ function pickDut(id) {
   const d = S.duts.find((x) => x.dut_id === id);
   if (!d) return;
   if (!d.enabled) { toast(`${d.name} 已禁用，请在 profile 里 enabled: true`, "err"); return; }
+  if (d.busy) {
+    // 占用中的机位仍允许选中去"看"，但要说清楚提交会被拒绝
+    toast(`${d.name} 正在执行测试，此时提交会被拒绝；可先停止或等它结束`, "err");
+  }
   S.dutId = id;
   renderDuts();
   if (d.suite) {

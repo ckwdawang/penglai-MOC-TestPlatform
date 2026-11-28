@@ -511,6 +511,7 @@ def api_create_lot(body: LotCreate, request: Request) -> Dict[str, Any]:
     )
 
     created: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, str]] = []
     errors: List[Dict[str, str]] = []
 
     # 两段式编排：同时要 FCT 和 KK 时，**先只提交 FCT**。
@@ -535,15 +536,26 @@ def api_create_lot(body: LotCreate, request: Request) -> Dict[str, Any]:
                 lot_id=lot["id"],
             )
             created.append({"run_id": run["id"], "dut_id": did})
+        except runs.DutBusyError as exc:
+            # 正被占用的机位：跳过即可，不是配置错误，不该阻断整批
+            skipped.append({
+                "dut_id": did,
+                "reason": str(exc),
+                "holder_run": getattr(exc, "holder_run", ""),
+            })
         except Exception as exc:
             errors.append({"dut_id": did, "message": str(exc)})
 
     if not created:
         # 一台都没提交成功：批次没有意义，删掉并整体报错
         lots.delete_lot(lot["id"])
-        raise _err(400, "LOT_REJECTED",
-                   "所有机位都提交失败：" + "；".join(
-                       f"{e['dut_id']}: {e['message']}" for e in errors[:5]))
+        if skipped and not errors:
+            raise _err(409, "ALL_DUTS_BUSY",
+                       f"所选的 {len(skipped)} 台机位全部正在执行测试，未创建批次。"
+                       f"请等它们结束，或先从看板停止对应任务。")
+        detail = "；".join(
+            f"{e['dut_id']}: {e['message']}" for e in (errors or skipped)[:5])
+        raise _err(400, "LOT_REJECTED", f"所有机位都提交失败：{detail}")
 
     lot = lots.refresh_lot(lot["id"])
     # 用户没指定名字时按实际成功台数命名（提交阶段可能有几台失败）
@@ -556,6 +568,7 @@ def api_create_lot(body: LotCreate, request: Request) -> Dict[str, Any]:
         "name": lot["name"],
         "status": lot["status"],
         "created": created,
+        "skipped": skipped,
         "errors": errors,
         "counts": lot.get("counts", {}),
         # 两段式批次：本次只提交了 FCT，KK 等 FCT 全批结束后自动开始
