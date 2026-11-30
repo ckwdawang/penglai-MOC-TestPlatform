@@ -1,144 +1,144 @@
+import os
+
 from config.settings import PLATFORM_NAME, BUILD_VERSION, COPYRIGHT
 from Log.logger import logger
 from config.result import Result
 
-# ==================== 顶部横幅的字母画 ====================
-# 每个字母固定 7 行、宽 9 列，字母之间用 3 个空格连接，整体在 86 列宽的框内居中。
-# 想改字（比如换回 MOC 或换成别的词），只改 _WORD 即可；
-# 词里出现 _LETTERS 没有的字符会直接报错，避免静默输出错位的图案。
+# ==================== 点阵字形横幅 ====================
+# 为什么用 ▮ + 全角空格（U+25AE + U+3000）：
+#   等宽字体里 ASCII 空格比 # 窄、比例字体里 # 又比空格宽，
+#   "用 # 拼字"在非等宽环境必然被拉歪（现场两次反馈的根因）。
+#   实测这两个字符在 Arial / 微软雅黑 / Consolas / Segoe UI 里**都是 1 em**，
+#   所以整幅字就是一个不会随字体漂移的方格网，任何查看器里都不变形。
+#
+# 注意：一个格子 = 1 个字符，但显示宽度是 2 列（等宽字体下也是 2 列），
+# 居中必须按"显示宽度"算，不能用 str.center。
 
-_LETTERS = {
-    "T": (
-        "#########",
-        "#########",
-        "   ###   ",
-        "   ###   ",
-        "   ###   ",
-        "   ###   ",
-        "   ###   ",
-    ),
-    "E": (
-        "#########",
-        "#########",
-        "###      ",
-        "#######  ",
-        "###      ",
-        "#########",
-        "#########",
-    ),
-    "S": (
-        "  #######",
-        " ########",
-        "###      ",
-        " ####### ",
-        "      ###",
-        "######## ",
-        " ####### ",
-    ),
+_INK = "▮"          # 实心竖块（1 em）
+_BG = "\u3000"      # 全角空格（1 em，与 _INK 同宽）
+
+#: 7 行大字形，用于开始横幅与最终结果
+_FONT7 = {
+    "T": ("#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."),
+    "E": ("#####", "#....", "####.", "#....", "#....", "#....", "#####"),
+    "S": (".####", "#....", "#....", ".###.", "....#", "....#", "####."),
+    "P": ("####.", "#...#", "#...#", "####.", "#....", "#....", "#...."),
+    "A": ("..#..", ".#.#.", "#...#", "#####", "#...#", "#...#", "#...#"),
+    "I": ("#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####"),
+    "L": ("#....", "#....", "#....", "#....", "#....", "#....", "#####"),
+    "F": ("#####", "#....", "#....", "####.", "#....", "#....", "#...."),
+    "K": ("#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"),
+    "R": ("####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"),
+    "O": (".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."),
 }
 
-#: 横幅上显示的字母画内容
-_WORD = "TEST"
+_WIDTH = 88
+_GAP = 1            # 字母之间空 1 个格子
 
-_BANNER_WIDTH = 86
+#: 每个 case 前面是否打印小字形。测试项很多（v2.0 有 33 项）时
+#: 每个 case 占 5 行，日志会明显变长；设 MOC_CASE_GLYPH=0 可退回单行。
+_CASE_GLYPH = os.environ.get("MOC_CASE_GLYPH", "1") != "0"
 
 
-def _render_word(word: str = _WORD) -> list:
-    """把 _WORD 渲染成多行字符画（每行已按 86 列居中）。"""
-    missing = sorted({ch for ch in word if ch not in _LETTERS})
+def _cell(ch: str) -> str:
+    return _INK if ch == "#" else _BG
+
+
+def _glyph_rows(word: str, font: dict) -> list:
+    """把单词渲染成点阵行（未居中、未加文本）。"""
+    missing = sorted({ch for ch in word if ch not in font})
     if missing:
-        raise ValueError(f"横幅字母画里没有这些字符: {missing}（请在 _LETTERS 中补充）")
-
+        raise ValueError("字形表里没有这些字符: %s" % missing)
+    height = len(next(iter(font.values())))
     rows = []
-    height = len(next(iter(_LETTERS.values())))
     for i in range(height):
-        rows.append("   ".join(_LETTERS[ch][i] for ch in word))
+        parts = ["".join(_cell(c) for c in font[ch][i]) for ch in word]
+        rows.append((_BG * _GAP).join(parts))
     return rows
 
 
+def _disp_width(text: str) -> int:
+    """显示宽度：一个字形的格子占 2 列，其余按全角/半角估算。"""
+    w = 0
+    for ch in text:
+        if ch in (_INK, _BG):
+            w += 2
+        else:
+            w += 2 if ord(ch) > 0x2E7F and not ch.isascii() else 1
+    return w
+
+
+def _center(text: str, width: int = _WIDTH) -> str:
+    pad = max(0, width - _disp_width(text))
+    left = pad // 2
+    return " " * left + text + " " * (pad - left)
+
+
+def _rule(ch: str = "=") -> str:
+    return ch * _WIDTH
+
+
 def print_banner():
-    C = "\033[96m"
-    R = "\033[0m"
-    W = _BANNER_WIDTH
-
-    lines = [f"{C}********************************** Platform INFO **************************************{R}",
-             f"{C}{' ' * W}{R}"]
-
-    for row in _render_word():
-        lines.append(f"{C}{row.center(W)}{R}")
-
-    lines.append(f"{C}{' ' * W}{R}")
-    for text in (f"Test Platform : {PLATFORM_NAME}",
-                 f"Build Version : {BUILD_VERSION}",
-                 f"# {COPYRIGHT} #"):
-        lines.append(f"{C}{text.center(W)}{R}")
-    lines.append(f"{C}{'*' * 88}{R}")
-
-    for line in lines:
-        logger.info(line)
+    """启动横幅：点阵 TEST + 平台信息。"""
+    for row in _glyph_rows("TEST", _FONT7):
+        logger.info(_center(row))
+    logger.info(_center(""))
+    logger.info(_center("TEST PLATFORM  ·  " + PLATFORM_NAME))
+    logger.info(_center("Build Version : " + BUILD_VERSION))
+    logger.info(_center("# " + COPYRIGHT + " #"))
 
 
-# ==================== 汇总横幅的字母画 ====================
-# 与顶部横幅同一套思路：每个字母固定 11 行、宽 9 列，第 i 行由各字母的第 i 行
-# 拼接而成，因此每行**字符宽度严格一致**，在任何等宽字体下都不会错位。
-# 旧版本是手敲空格的 11 行字符串，实测行宽在 66~76 之间浮动，终端里看就是歪的；
-# 再用 X 填充，整块看起来非常接近乱码。
-# 用 # 而不是色块字符，是因为日志要能被 GBK 终端正常显示。
+def _case_line(word: str, text: str) -> list:
+    """给单个 case 生成 7 行字形，文本接在中间行右侧。
 
-_SUMMARY_WIDTH = 90
-
-_BIG_GLYPHS = {
-    "F": ("#########", "#########", "###      ", "###      ", "###      ",
-          "#######  ", "#######  ", "###      ", "###      ", "###      ", "###      "),
-    "A": ("   ###   ", "  #####  ", " ### ### ", "###   ###", "###   ###",
-          "#########", "#########", "###   ###", "###   ###", "###   ###", "###   ###"),
-    "I": ("#########", "#########", "   ###   ", "   ###   ", "   ###   ",
-          "   ###   ", "   ###   ", "   ###   ", "   ###   ", "   ###   ", "#########"),
-    "L": ("###      ", "###      ", "###      ", "###      ", "###      ",
-          "###      ", "###      ", "###      ", "###      ", "###      ", "#########"),
-    "P": ("######## ", "#########", "###   ###", "###   ###", "###   ###",
-          "#########", "######## ", "###      ", "###      ", "###      ", "###      "),
-    "S": (" ####### ", "######## ", "###      ", "###      ", "###      ",
-          " ####### ", "  #######", "      ###", "      ###", "###   ###", " ####### "),
-}
+    和大字用同一套 5x7 字模：4x5 的小字在 12px 下认不出来，
+    多两行换"一眼能看清"是值得的。
+    """
+    rows = _glyph_rows(word, _FONT7)
+    mid = len(rows) // 2
+    rows[mid] = rows[mid] + _BG * 2 + text
+    return rows
 
 
-def _render_big(word, gap=3):
-    """把单词渲染成等宽字符画行（每行长度相同，可直接居中）。"""
-    glyphs = []
-    for ch in word:
-        g = _BIG_GLYPHS.get(ch)
-        if g is None:
-            raise ValueError("汇总横幅字母画里没有字符: %r" % (ch,))
-        if len(set(len(row) for row in g)) != 1:
-            raise ValueError("字母 %r 的字形内各行宽度不一致" % (ch,))
-        glyphs.append(g)
-    if len(set(len(g) for g in glyphs)) != 1:
-        raise ValueError("参与拼接的字母字形高度不一致")
-    sep = " " * gap
-    rows = [sep.join(g[i] for g in glyphs) for i in range(len(glyphs[0]))]
-    return [row.center(_SUMMARY_WIDTH) for row in rows]
+def _counts(all_results):
+    c = {"PASS": 0, "FAIL": 0, "ERROR": 0, "SKIP": 0}
+    for _cid, _mod, status, _msg, _dur in all_results:
+        key = str(status).upper()
+        if key in c:
+            c[key] += 1
+    c["TOTAL"] = len(all_results)
+    return c
+
+
+def print_case_result(cid, mod, status, dur):
+    """单个 case 测完立刻打印它的结果字形。
+
+    为什么要在这里打而不是等全部跑完：一轮 33 项可能要几十分钟，
+    现场盯日志时想马上看到"这一项过了没有"，而不是等结尾的汇总表。
+    """
+    word = str(status).upper()
+    if word not in ("PASS", "FAIL", "SKIP", "ERROR"):
+        word = "FAIL"
+    text = "(%s) %s    [耗时: %.2fs]" % (cid, mod, dur)
+    if _CASE_GLYPH:
+        for line in _case_line(word, text):
+            logger.info(line)
+    else:
+        logger.info(text)
 
 
 def print_summary_and_banner(all_results):
-    C = "\033[96m"; R = "\033[0m"; G = "\033[92m"; Y = "\033[93m"; RED = "\033[91m"
-    logger.info(f"{C}测试结果汇总：{R}")
-    for cid, mod, status, msg, dur in all_results:
-        if status == Result.PASS: color = G
-        elif status in (Result.FAIL, Result.ERROR): color = RED
-        elif status == Result.SKIP: color = Y
-        else: color = R
-        logger.info(f"{color}\t({cid}) {mod} ==> {status}    [耗时: {dur:.2f}s]{R}")
-
-    has_fail = any(s in (Result.FAIL, Result.ERROR) for _,_,s,_,_ in all_results)
-    bc = RED if has_fail else G
-    word = "FAIL" if has_fail else "PASS"
+    """整轮结束：只打印最终结果的大字形 + 统计（单步字形已在执行时逐条打过）。"""
+    c = _counts(all_results)
+    has_fail = c["FAIL"] or c["ERROR"]
+    result = "FAIL" if has_fail else "PASS"
     label = "TEST COMPLETED" if has_fail else "ALL TESTS PASSED"
-    rule = "=" * _SUMMARY_WIDTH
+    rate = (c["PASS"] / c["TOTAL"] * 100) if c["TOTAL"] else 0.0
 
-    banner = f"\n{bc}{rule}{R}\n{bc}{label.center(_SUMMARY_WIDTH)}{R}\n{bc}{rule}{R}\n"
-    art = "".join(f"{bc}{row}{R}\n" for row in _render_big(word))
-    banner += art
-    banner += f"{bc}{rule}{R}\n{bc}{label.center(_SUMMARY_WIDTH)}{R}\n{bc}{rule}{R}\n"
-    for line in banner.strip().splitlines():
-        logger.info(line)
+    logger.info("")
+    for row in _glyph_rows(result, _FONT7):
+        logger.info(_center(row))
+    logger.info("")
+    logger.info(_center(label))
+    logger.info(_center("PASS %d ｜ FAIL %d ｜ ERROR %d ｜ SKIP %d ｜ TOTAL %d ｜ 通过率 %.1f%%"
+                        % (c["PASS"], c["FAIL"], c["ERROR"], c["SKIP"], c["TOTAL"], rate)))

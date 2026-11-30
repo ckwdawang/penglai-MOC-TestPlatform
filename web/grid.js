@@ -19,8 +19,44 @@ const S = {
   selected: new Set(),
   sns: {},             // dut_id -> SN
   suites: [],
+  perRow: 10,          // 单排槽位个数（老化架一排放几台 DUT）
+  flash: "",           // 刚扫入的槽位，短暂高亮
   pollTimer: null,
 };
+
+/* ---------------- 槽位编号（老化架位置） ----------------
+ * 现场按"第几排第几个"认位置，所以槽位名由**位置**决定而不是机位名：
+ *   单排 10 个时，第 1~10 个是 R1-S1…R1-S10，第 11 个开始是 R2-S1。
+ * 位置顺序 = 机位列表顺序（config/dut_profiles 的文件名序），
+ * 换板时按物理位置插在对应槽位即可，不用改名。
+ * 用位置而不是"扫码先后"：同一块板扫两次不会改名，报告也永远对得上物理位置。
+ */
+const PER_ROW_KEY = "moc_per_row";
+const PER_ROW_DEFAULT = 10;
+const PER_ROW_MAX = 40;
+
+function normPerRow(v) {
+  const n = parseInt(v, 10);
+  if (!Number.isFinite(n) || n < 1) return PER_ROW_DEFAULT;
+  return Math.min(PER_ROW_MAX, n);
+}
+
+/** 返回 dut_id -> "R1-S1" 的映射（按当前单排个数换算） */
+function slotCodeMap() {
+  const n = normPerRow(S.perRow);
+  const map = {};
+  S.duts.forEach((d, i) => {
+    map[d.dut_id] = `R${Math.floor(i / n) + 1}-S${(i % n) + 1}`;
+  });
+  return map;
+}
+
+function slotCodeOf(dutId) {
+  const i = S.duts.findIndex((d) => d.dut_id === dutId);
+  if (i < 0) return "";
+  const n = normPerRow(S.perRow);
+  return `R${Math.floor(i / n) + 1}-S${(i % n) + 1}`;
+}
 
 /* ---------------- 加载 ---------------- */
 
@@ -127,41 +163,62 @@ function renderSlots() {
     box.innerHTML = '<div class="slots-empty muted">没有启用的机位（检查 config/dut_profiles/）</div>';
     return;
   }
-  box.innerHTML = S.duts.map((dut) => {
-    const st = slotState(dut);
-    const on = S.selected.has(dut.dut_id);
-    const sn = S.sns[dut.dut_id] || "";
-    // KK 阶段：附一句 FCT 结论，否则看不出这台是"筛过才进来的"
-    const fctRun = S.fctByDut[dut.dut_id];
-    const fctTag = (st.run && st.run.stages === "kk" && fctRun)
-      ? `<span class="slot-fct ${esc(fctRun.status)}">FCT ${esc(fctRun.status)}</span>`
-      : "";
-    // 运行中才显示"当前用例 + 已耗时"：这是产线上最常盯的两个数字
-    const running = st.run && (st.run.status === "running" || st.run.status === "pending");
-    const sub = running
-      ? `<div class="slot-sub">
-           <span class="slot-case" title="${esc(st.run.current_test || "")}">${
-             esc(st.run.current_test || (st.run.status === "pending" ? "排队中" : "启动中…"))
-           }</span>
-           <span class="slot-elapsed">${esc(fmtElapsed(st.run.started_at))}</span>
-         </div>`
-      : "";
-    return `<div class="slot ${st.key} ${on ? "on" : ""} ${dut.busy ? "busy" : ""}" data-dut="${esc(dut.dut_id)}">
-      <div class="slot-top">
-        <input type="checkbox" ${dut.busy ? "disabled" : ""} ${on ? "checked" : ""}
-               title="${dut.busy ? "正在执行测试，无法提交新任务" : ""}"
-               onclick="toggleSel('${esc(dut.dut_id)}', this.checked)">
-        <span class="slot-id mono" title="${esc(dut.os_ip || "")}">${esc(dut.dut_id)}</span>
+  const n = normPerRow(S.perRow);
+  const codes = slotCodeMap();
+
+  // 按"排"切块：一排放 n 个，超出的自动进下一排（R2-S1、R2-S2…）
+  const rows = [];
+  for (let i = 0; i < S.duts.length; i += n) {
+    rows.push(S.duts.slice(i, i + n));
+  }
+
+  box.innerHTML = rows.map((rowDuts, ri) => `
+    <div class="rack-row">
+      <div class="row-tag mono" title="第 ${ri + 1} 排（${rowDuts.length} 台）">R${ri + 1}</div>
+      <div class="rack-cells" style="grid-template-columns:repeat(${n}, minmax(96px, 1fr))">
+        ${rowDuts.map((dut) => slotCard(dut, codes[dut.dut_id] || "")).join("")}
       </div>
-      <div class="slot-state"><span class="dot"></span>${esc(st.label)}${fctTag}</div>
-      ${sub}
-      <div class="slot-sn">${sn ? esc(sn) : '<span class="muted">未填 SN</span>'}</div>
-      <div class="slot-actions">
-        ${st.run ? `<a class="link" href="/web/?run=${encodeURIComponent(st.run.id)}">日志</a>` : ""}
-        ${st.run && st.run.report_dir ? `<a class="link" href="/api/runs/${encodeURIComponent(st.run.id)}/report" target="_blank">报告</a>` : ""}
-      </div>
-    </div>`;
-  }).join("");
+    </div>`).join("");
+}
+
+function slotCard(dut, code) {
+  const st = slotState(dut);
+  const on = S.selected.has(dut.dut_id);
+  const sn = S.sns[dut.dut_id] || "";
+  // KK 阶段：附一句 FCT 结论，否则看不出这台是"筛过才进来的"
+  const fctRun = S.fctByDut[dut.dut_id];
+  const fctTag = (st.run && st.run.stages === "kk" && fctRun)
+    ? `<span class="slot-fct ${esc(fctRun.status)}">FCT ${esc(fctRun.status)}</span>`
+    : "";
+  // 运行中才显示"当前用例 + 已耗时"：这是产线上最常盯的两个数字
+  const running = st.run && (st.run.status === "running" || st.run.status === "pending");
+  const sub = running
+    ? `<div class="slot-sub">
+         <span class="slot-case" title="${esc(st.run.current_test || "")}">${
+           esc(st.run.current_test || (st.run.status === "pending" ? "排队中" : "启动中…"))
+         }</span>
+         <span class="slot-elapsed">${esc(fmtElapsed(st.run.started_at))}</span>
+       </div>`
+    : "";
+  const flash = S.flash === dut.dut_id ? " flash" : "";
+  return `<div class="slot ${st.key} ${on ? "on" : ""} ${dut.busy ? "busy" : ""}${flash}"
+       data-dut="${esc(dut.dut_id)}"
+       title="${esc(dut.dut_id)}${dut.os_ip ? " · " + esc(dut.os_ip) : ""}">
+    <div class="slot-top">
+      <input type="checkbox" ${dut.busy ? "disabled" : ""} ${on ? "checked" : ""}
+             title="${dut.busy ? "正在执行测试，无法提交新任务" : ""}"
+             onclick="toggleSel('${esc(dut.dut_id)}', this.checked)">
+      <span class="slot-code mono">${esc(code || "-")}</span>
+    </div>
+    <div class="slot-name mono" title="${esc(dut.dut_id)}">${esc(dut.dut_id)}</div>
+    <div class="slot-state"><span class="dot"></span>${esc(st.label)}${fctTag}</div>
+    ${sub}
+    <div class="slot-sn">${sn ? esc(sn) : '<span class="muted">未填 SN</span>'}</div>
+    <div class="slot-actions">
+      ${st.run ? `<a class="link" href="/web/?run=${encodeURIComponent(st.run.id)}">日志</a>` : ""}
+      ${st.run && st.run.report_dir ? `<a class="link" href="/api/runs/${encodeURIComponent(st.run.id)}/report" target="_blank">报告</a>` : ""}
+    </div>
+  </div>`;
 }
 
 /* ---------------- 选择 ---------------- */
@@ -192,6 +249,18 @@ function clearAll() {
   S.selected.clear();
   renderSlots();
   updateSubmitBtn();
+}
+
+/* 清空"投入"：SN 和勾选一起清。现场扫错一块板时用得上 ——
+ * 单独清 SN 没法做，因为扫错的往往就那一块，逐台点反而更麻烦。 */
+function clearIntake() {
+  if (!Object.keys(S.sns).length && !S.selected.size) return;
+  S.sns = {};
+  S.selected.clear();
+  S.flash = "";
+  renderSlots();
+  updateSubmitBtn();
+  $("scan-hint").textContent = "已清空投入记录";
 }
 
 /* ---------------- 按套件自动分组 ----------------
@@ -249,8 +318,46 @@ function updateSubmitBtn() {
   $("group-hint").className = "group-hint" + (noSuite.length ? " warn" : "");
 }
 
-/* ---------------- 扫码填入 ---------------- */
+/* ---------------- 单排槽位个数 ----------------
+ * 老化架的排布因场地而异（常见 8/10/20 一放），所以让现场自己填。
+ * 存 localStorage：同一台机器上的看板不用每次重设。
+ */
+function loadPerRow() {
+  let v = 0;
+  try {
+    v = parseInt(localStorage.getItem(PER_ROW_KEY) || "0", 10) || 0;
+  } catch (e) {
+    v = 0;
+  }
+  S.perRow = v > 0 ? normPerRow(v) : PER_ROW_DEFAULT;
+  const el = $("f-perrow");
+  if (el) el.value = String(S.perRow);
+}
 
+function bindPerRow() {
+  const el = $("f-perrow");
+  if (!el) return;
+  // 用 change 而不是 input：敲"20"时不会先按"2"重排一次
+  el.addEventListener("change", () => {
+    S.perRow = normPerRow(el.value);
+    el.value = String(S.perRow);
+    try {
+      localStorage.setItem(PER_ROW_KEY, String(S.perRow));
+    } catch (e) { /* 隐私模式写不了，忽略 */ }
+    renderSlots();
+    const rows = Math.max(1, Math.ceil(S.duts.length / S.perRow));
+    $("scan-hint").textContent = S.duts.length
+      ? `单排 ${S.perRow} 个，共 ${rows} 排`
+      : "";
+  });
+}
+
+/* ---------------- 扫码投入 ----------------
+ * 现场流程：把板子插进老化架，扫一下 SN。扫码器就是键盘输入 + 回车。
+ * 每扫一台，占掉"下一个空槽位"，槽位名由位置换算（R 行 - S 列）。
+ * 空位顺序固定为 R1-S1 → R1-S2 … → R2-S1，所以同一个位置不会因为
+ * 扫码先后而改名。
+ */
 function bindScan() {
   const input = $("scan-input");
   input.addEventListener("keydown", (e) => {
@@ -258,20 +365,39 @@ function bindScan() {
     e.preventDefault();
     const sn = input.value.trim();
     if (!sn) return;
-    // 填给"第一个还没有 SN 的选中槽位"，没有选中则填第一个空槽
-    const pool = S.selected.size
-      ? S.duts.filter((d) => S.selected.has(d.dut_id))
-      : S.duts;
-    const target = pool.find((d) => !S.sns[d.dut_id]);
+
+    const target = S.duts.find((d) => !S.sns[d.dut_id]);
     if (!target) {
-      toast("没有空槽位可填入，先清空或增加槽位", "err");
+      toast(`槽位已满（${S.duts.length} 个），请先清空或增加机位配置`, "err");
       return;
     }
+    // 重复扫同一块板：挡掉，避免两个槽位挂着同一个 SN 跑出两份报告
+    const dup = S.duts.find((d) => S.sns[d.dut_id] === sn);
+    if (dup) {
+      toast(`SN ${sn} 已在 ${slotCodeOf(dup.dut_id)}（${dup.dut_id}），未重复投入`, "err");
+      input.select();
+      return;
+    }
+
     S.sns[target.dut_id] = sn;
+    if (!target.busy) S.selected.add(target.dut_id);   // 扫进来即纳入本批次
     input.value = "";
+    S.flash = target.dut_id;
     renderSlots();
+    updateSubmitBtn();
+
+    const code = slotCodeOf(target.dut_id);
     const left = S.duts.filter((d) => !S.sns[d.dut_id]).length;
-    $("scan-hint").textContent = `已填入 ${target.dut_id}，还剩 ${left} 个空槽`;
+    $("scan-hint").textContent =
+      `已投入 ${code}（${target.dut_id}），还剩 ${left} 个空槽`;
+    // 扫完把焦点留在扫码框，产线上可以连续扫不用碰鼠标
+    input.focus();
+    setTimeout(() => {
+      if (S.flash === target.dut_id) {
+        S.flash = "";
+        renderSlots();
+      }
+    }, 1500);
   });
 }
 
@@ -544,7 +670,9 @@ async function openDrawer(dutId) {
   DW.stage = "";
   DW.offset = 0;
 
-  $("dw-dut").textContent = dutId;
+  // 抽屉标题带槽位号：现场说的是"R2-S3 那台"，不是 dut_id
+  const dwCode = slotCodeOf(dutId);
+  $("dw-dut").textContent = dwCode ? `${dwCode} · ${dutId}` : dutId;
   $("dw-status").innerHTML = run ? badge(run.status) : badge("idle");
   $("dw-meta").textContent = run ? "" : "该槽位暂无运行记录";
   $("dw-stages").innerHTML = "";
@@ -751,6 +879,8 @@ async function init() {
   } catch (e) { /* 未登录会跳转 */ }
 
   await loadSuites();
+  loadPerRow();          // 先读出单排个数，首屏就按 R/S 排布
+  bindPerRow();
   await refresh();
   bindScan();
   bindDrawer();

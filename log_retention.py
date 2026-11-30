@@ -98,6 +98,19 @@ def sweep(days: int = None, dry_run: bool = False) -> Dict[str, Any]:
         result["error"] = f"查询 run 状态失败: {exc}"
         return result
 
+    # 删除动作单独包一层：运行环境可能注入删除拦截器（超量时直接 raise
+    # SystemExit(1)），它不属于 Exception，`ignore_errors=True` 也拦不住。
+    # 一旦被拦就停止本轮清理，别把后面每个目录都撞一遍。
+    aborted = False
+
+    def _rm(path) -> bool:
+        try:
+            shutil.rmtree(path, ignore_errors=True)
+            return True
+        except BaseException as exc:  # noqa: BLE001
+            print(f"[log_retention] 删除被中断 {path}: {type(exc).__name__}: {exc}")
+            return False
+
     # ---------- 1) logs/runs/<run_id> ----------
     runs_root = LOGS / "runs"
     if runs_root.exists():
@@ -119,11 +132,14 @@ def sweep(days: int = None, dry_run: bool = False) -> Dict[str, Any]:
             result["targets"].append(str(d.relative_to(BASE_DIR)).replace("\\", "/"))
             result["removed"] += 1
             result["freed"] += size
-            if not dry_run:
-                shutil.rmtree(d, ignore_errors=True)
+            if not dry_run and not _rm(d):
+                aborted = True
+                break
 
     # ---------- 2) logs/MOC*_runs、logs/MOC*_kk_run ----------
     for pattern in ("MOC1_5_runs", "MOC2_0_runs", "MOC1_5_kk_run", "MOC2_0_kk_run"):
+        if aborted:
+            break
         base = LOGS / pattern
         if not base.exists():
             continue
@@ -140,8 +156,12 @@ def sweep(days: int = None, dry_run: bool = False) -> Dict[str, Any]:
             result["targets"].append(str(d.relative_to(BASE_DIR)).replace("\\", "/"))
             result["removed"] += 1
             result["freed"] += size
-            if not dry_run:
-                shutil.rmtree(d, ignore_errors=True)
+            if not dry_run and not _rm(d):
+                aborted = True
+                break
+
+    if aborted:
+        result["aborted"] = True
 
     result["freed_text"] = _fmt_mb(result["freed"])
     if result["removed"]:

@@ -1,20 +1,62 @@
-import logging, os
+import logging, os, re, sys
 from datetime import datetime
 from pathlib import Path
 from config.settings import LOG_DIR
 
 _FMT = logging.Formatter("[%(asctime)s][%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
 
+#: 终端颜色控制码（CSI/OSC/双字节转义）
+_ANSI_RE = re.compile(
+    r"\x1b\[[0-9;?]*[ -/]*[@-~]"
+    r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"
+    r"|\x1b[@-Z\\-_]"
+)
+
+
+class _StripAnsiFilter(logging.Filter):
+    """文件 handler 专用：落地前剥掉 ANSI 颜色码。
+
+    颜色只对控制台有意义。之前彩色 banner 的 `\\033[96m` 被原样写进日志文件，
+    用编辑器/浏览器打开就是 `←[96m … ←[0m` 一堆噪声，还会把字符画的行宽搅乱。
+    控制台 handler 不加这个过滤器，颜色照旧。
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            msg = record.getMessage()
+        except Exception:
+            return True
+        if "\x1b" in msg:
+            record.msg = _ANSI_RE.sub("", msg)
+            record.args = ()
+        return True
+
+
+def _new_file_handler(path, level=logging.INFO) -> logging.FileHandler:
+    """统一的文件 handler：UTF-8 + 追加 + 剥 ANSI。"""
+    fh = logging.FileHandler(path, encoding="utf-8", mode="a")
+    fh.setLevel(level)
+    fh.setFormatter(_FMT)
+    fh.addFilter(_StripAnsiFilter())
+    return fh
+
+
 def setup_logger(name="AutoTest", level=logging.INFO, log_file=None, console=True):
     logger = logging.getLogger(name)
     logger.setLevel(level)
     if not logger.handlers:
         if console:
-            ch = logging.StreamHandler(); ch.setLevel(level); ch.setFormatter(_FMT); logger.addHandler(ch)
+            ch = logging.StreamHandler(); ch.setLevel(level); ch.setFormatter(_FMT)
+            # stdout 被重定向到文件/管道时（平台跑测、CI、服务后台）不要颜色：
+            # 这些 ANSI 会原样落进 fct.log，用编辑器打开就是一串 "←[96m"，
+            # 行宽也被撑乱。只有真的在终端里（isatty）才保留彩色。
+            if not (hasattr(sys.stdout, "isatty") and sys.stdout.isatty()):
+                ch.addFilter(_StripAnsiFilter())
+            logger.addHandler(ch)
         if log_file is None:
             os.makedirs(LOG_DIR, exist_ok=True)
             log_file = LOG_DIR / "test.log"
-        fh = logging.FileHandler(log_file, encoding="utf-8", mode="a"); fh.setLevel(level); fh.setFormatter(_FMT); logger.addHandler(fh)
+        logger.addHandler(_new_file_handler(log_file, level))
     return logger
 
 logger = setup_logger()
@@ -42,8 +84,7 @@ def set_run_log_dir(run_dir):
                 h.close()
             except Exception:
                 pass
-    fh = logging.FileHandler(run_dir / "test.log", encoding="utf-8", mode="a")
-    fh.setLevel(logger.level); fh.setFormatter(_FMT); logger.addHandler(fh)
+    logger.addHandler(_new_file_handler(run_dir / "test.log", logger.level))
     return run_dir
 
 _module_loggers = {}
@@ -66,8 +107,7 @@ def get_case_logger(module_name, case_id):
                     h.close()
                 except Exception:
                     pass
-        fh = logging.FileHandler(_case_log_path(module_name, case_id), encoding="utf-8", mode="a")
-        fh.setLevel(logging.DEBUG); fh.setFormatter(_FMT); lg.addHandler(fh)
+        lg.addHandler(_new_file_handler(_case_log_path(module_name, case_id), logging.DEBUG))
         _module_loggers[key] = lg
     return _module_loggers[key]
 
@@ -83,8 +123,7 @@ def attach_case_handler(module_name, case_id):
     global _case_handler
     detach_case_handler()
     os.makedirs(get_run_log_dir(), exist_ok=True)
-    fh = logging.FileHandler(_case_log_path(module_name, case_id), encoding="utf-8", mode="a")
-    fh.setLevel(logging.DEBUG); fh.setFormatter(_FMT)
+    fh = _new_file_handler(_case_log_path(module_name, case_id), logging.DEBUG)
     logger.addHandler(fh)
     _case_handler = fh
 

@@ -95,7 +95,7 @@ header .meta {
 .field { margin-bottom: 10px; }
 .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
 
-input[type=text], select {
+input[type=text], input[type=number], select {
   width: 100%;
   padding: 6px 9px;
   border: 1px solid var(--border);
@@ -105,7 +105,7 @@ input[type=text], select {
   font-size: 13px;
   font-family: inherit;
 }
-input[type=text]:focus, select:focus { outline: none; border-color: var(--accent); }
+input[type=text]:focus, input[type=number]:focus, select:focus { outline: none; border-color: var(--accent); }
 
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
@@ -639,3 +639,92 @@ a:focus-visible {
 .slot input[type="checkbox"]:disabled { cursor: not-allowed; opacity: .45; }
 
 .drawer-log-tools { display: inline-flex; align-items: center; gap: 8px; }
+
+/* ==================== 老化架槽位排布（R 行 / S 列） ====================
+ * 现场按"第几排第几个"认位置，所以槽位按排分行渲染：
+ *   每排一个行标（R1、R2…），排内固定 n 列，列宽等分。
+ * 单排个数由工具栏输入，存 localStorage。
+ * 排数或单排数超出一屏宽度时，整块横向滚动（各行一起滚，行标不会错位）。
+ */
+
+.rack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 20px 16px;
+  overflow-x: auto;
+}
+.rack .slots-empty { padding: 30px; text-align: center; }
+
+.rack-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.row-tag {
+  flex: none;
+  width: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  background: #eef1f5;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  letter-spacing: .02em;
+}
+
+.rack-cells {
+  flex: 1 1 auto;
+  display: grid;
+  gap: 8px;
+}
+
+/* 槽位号：卡片上的主标识，等宽字体便于纵向扫读 */
+.slot-code {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.slot-name {
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 刚投入的槽位闪一下，扫码时不用盯着找 */
+.slot.flash {
+  border-color: var(--accent);
+  background: #eef5ff;
+  animation: slot-flash .45s ease-out 3;
+}
+@keyframes slot-flash {
+  0%, 100% { background: #eef5ff; }
+  50% { background: #dbeafe; }
+}
+
+.field.field-narrow input { width: 92px; }
+
+@media (max-width: 900px) {
+  .rack { padding: 12px; }
+  .rack-row { gap: 6px; }
+  .rack-cells { gap: 6px; }
+  .row-tag { width: 26px; font-size: 10px; }
+}
+
+/* 窄卡片收敛：一排 10 个以上时单格约 96~120px，
+ * 长用例名 / SN 必须能省略，否则会溢出卡片盖到相邻格上。 */
+.slot { overflow: hidden; }
+.slot-sub, .slot-case { min-width: 0; }
+.slot-elapsed { flex: none; }
+.slot-state { min-width: 0; font-size: 11.5px; overflow: hidden; }
+.slot-fct { flex: none; }

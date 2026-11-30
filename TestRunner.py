@@ -272,6 +272,9 @@ def execute_plan():
     logger.info(f"==================== 自动化测试开始 (离线模式) ====================")
     logger.info(f"开始时间: {test_start_time.strftime('%Y-%m-%d %H:%M:%S')}")
 
+    # 单步结果字形：每测完一个 case 立刻打印，不用等整轮结束
+    from util.banner import print_case_result
+
     all_results = []
     final_exit_code = 0
     stop_all = False
@@ -289,6 +292,7 @@ def execute_plan():
                     if not item.get('enable', True):
                         logger.info(f"[跳过] {item['id']} ({item['module']}) (enable=false)")
                         all_results.append((item['id'], item['module'], Result.SKIP, "disabled", 0))
+                        print_case_result(item['id'], item['module'], Result.SKIP, 0)
                         continue
                     future = executor.submit(execute_single_test, item, test_id, run_dir)
                     future_to_item[future] = item
@@ -299,6 +303,7 @@ def execute_plan():
                     all_results.append(res)
                     cid, mod, status, msg, dur = res
                     logger.info(f"[结果] [{cid}] {mod} -> {status}, fail_msg: {msg} (耗时 {dur:.2f}s)")
+                    print_case_result(cid, mod, status, dur)
                     if status in (Result.FAIL, Result.ERROR):
                         final_exit_code = 1
                         if not item.get('fail_continue', False):
@@ -309,12 +314,14 @@ def execute_plan():
                 if not item.get('enable', True):
                     logger.info(f"[跳过] [{item['id']}] {item['module']} (enable=false)")
                     all_results.append((item['id'], item['module'], Result.SKIP, "disabled", 0))
+                    print_case_result(item['id'], item['module'], Result.SKIP, 0)
                     continue
 
                 res = execute_single_test(item, test_id, run_dir)
                 all_results.append(res)
                 cid, mod, status, msg, dur = res
                 logger.info(f"[结果] [{cid}] {mod} -> {status}, fail_msg: {msg} (耗时 {dur:.2f}s)")
+                print_case_result(cid, mod, status, dur)
 
                 if status in (Result.FAIL, Result.ERROR):
                     final_exit_code = 1

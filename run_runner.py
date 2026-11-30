@@ -31,6 +31,21 @@ BASE_DIR = Path(__file__).resolve().parent
 PYTHON = sys.executable or "python"
 
 
+def _safe_step(label: str, fn) -> None:
+    """执行一个收尾步骤，任何异常都只记日志，不往上抛。
+
+    为什么连 SystemExit / KeyboardInterrupt 一起吞：外部安全钩子（例如运行环境
+    注入的删除拦截器）会在 os.remove 里直接 `raise SystemExit(1)`，它不属于
+    Exception；如果任其逃逸，run 的最终状态就写不进库，用户会看到
+    "调度线程异常" 而不是真实的 fail/exit code。
+    """
+    try:
+        fn()
+    except BaseException as exc:  # noqa: BLE001 - 收尾失败不能影响结论落库
+        print(f"[run_runner] {label} 失败（不影响结果落库）: "
+              f"{type(exc).__name__}: {exc}")
+
+
 class RunControl:
     """一轮流控句柄：持有当前子进程，供外部 stop。"""
 
@@ -309,29 +324,36 @@ def execute_run(run_id: str, control: RunControl) -> None:
         except Exception:
             pass
     finally:
-        env_factory.cleanup_env_file(env_path)
-        planner.cleanup_temp(run_id)
+        # 收尾步骤一律用 _safe_step 包起来。
+        # 原因（2026-11-30 线上实际踩到）：删除操作可能被外部安全钩子打断并抛
+        # SystemExit —— 它继承 BaseException 而不是 Exception，`except Exception`
+        # 抓不住；一旦逃逸，下面的 runs.update_run 就不会执行，run 永远停在
+        # running，最后被 _on_done 标成"调度线程异常"，真实的 fail/exit code 丢失。
+        _safe_step("清理临时 env", lambda: env_factory.cleanup_env_file(env_path))
+        _safe_step("清理临时 plan/suite", lambda: planner.cleanup_temp(run_id))
 
-        # 解析每阶段日志，落测试项级结果（供统计/对比/只重跑失败项）
-        try:
+        def _parse_items() -> None:
+            """解析每阶段日志，落测试项级结果（供统计/对比/只重跑失败项）。"""
             import run_items
-            for stage in stages:
-                run_items.parse_and_save_log(run_id, stage, run_dir / f"{stage}.log")
-        except Exception as exc:
-            # 统计失败绝不影响主流程
-            print(f"[run_runner] 解析测试项结果失败 {run_id}: {type(exc).__name__}: {exc}")
+            for stg in stages:
+                run_items.parse_and_save_log(run_id, stg, run_dir / f"{stg}.log")
+
+        _safe_step("解析测试项结果", _parse_items)
 
         report_dir = ""
-        if final_status in (runs.RunStatus.PASS, runs.RunStatus.FAIL):
-            try:
+
+        def _detect_report() -> None:
+            nonlocal report_dir
+            if final_status in (runs.RunStatus.PASS, runs.RunStatus.FAIL):
                 # KK 优先：若两段都跑了，用户最关心最终的 KK 报告
                 report_dir = _detect_report_dir(
                     run.get("started_at") or "", sn,
                     stamps=[stamps["kk"], stamps["fct"]],
                 )
-            except Exception:
-                report_dir = ""
 
+        _safe_step("定位报告目录", _detect_report)
+
+        # 这一句必须无条件执行：它是这轮测试唯一的结论来源
         runs.update_run(
             run_id,
             status=final_status,

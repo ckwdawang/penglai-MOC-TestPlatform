@@ -129,6 +129,12 @@ def _on_done(run_id: str, fut: Any) -> None:
         exc = None
     if exc is not None:
         print(f"[run_manager] run {run_id} 线程异常: {type(exc).__name__}: {exc}")
+        # SystemExit / KeyboardInterrupt 不属于 Exception，说明是外部环境打断的
+        # （例如运行环境的删除拦截器 raise SystemExit(1)），把调用栈打出来便于定位
+        if not isinstance(exc, Exception):
+            import traceback
+            print("".join(traceback.format_exception(
+                type(exc), exc, exc.__traceback__)))
         # 线程异常时 run 很可能停在 running，兜底改状态，别让 DUT 被永久占用
         try:
             cur = runs.get_run(run_id)

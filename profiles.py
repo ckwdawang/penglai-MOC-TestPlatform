@@ -68,7 +68,16 @@ def _load_raw(dut_id: str) -> Dict[str, Any]:
 
 
 def _public_view(raw: Dict[str, Any]) -> Dict[str, Any]:
-    """对外结构：绝不返回密码明文，只给"是否已单独配置"的布尔。"""
+    """对外结构：绝不返回密码明文，只给"是否已单独配置"的布尔。
+
+    slot 是老化架上的物理位置序号（可选）。填了就按它排，不填按文件名排 ——
+    现场按"第几排第几个"认位置，位置顺序必须稳定，不能靠文件名碰运气。
+    """
+    slot = raw.get("slot")
+    try:
+        slot = int(slot) if slot is not None and str(slot).strip() != "" else None
+    except (TypeError, ValueError):
+        slot = None
     return {
         "dut_id": raw.get("dut_id"),
         "name": raw.get("name") or raw.get("dut_id"),
@@ -77,6 +86,7 @@ def _public_view(raw: Dict[str, Any]) -> Dict[str, Any]:
         "os_ip": raw.get("os_ip") or "",
         "bmc_ip": raw.get("bmc_ip") or "",
         "enabled": bool(raw.get("enabled", True)),
+        "slot": slot,
         "note": raw.get("note") or "",
         "has_own_credential": bool((raw.get("os_user") or "").strip()),
     }
@@ -107,6 +117,10 @@ def list_profiles(include_disabled: bool = True) -> List[Dict[str, Any]]:
         if not include_disabled and not raw.get("enabled", True):
             continue
         out.append(_public_view(raw))
+    # 位置顺序 = 老化架槽位顺序：显式写了 slot 的按 slot 升序在前，
+    # 没写的按文件名排在后面，保证看板上的 R/S 编号每次打开都一样
+    out.sort(key=lambda p: (0 if p.get("slot") else 1, p.get("slot") or 0,
+                            str(p.get("dut_id") or "")))
     return out
 
 

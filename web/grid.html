@@ -52,6 +52,11 @@
       <option value="moc15">moc15</option>
     </select>
   </div>
+  <div class="field field-narrow">
+    <label>单排槽位个数</label>
+    <input type="number" id="f-perrow" min="1" max="40" step="1" value="10"
+           title="一排能放几台 DUT。槽位名按 R 行 - S 列生成，超过这个数自动换下一排">
+  </div>
   <div class="field">
     <label>选项</label>
     <span class="inline-checks">
@@ -67,12 +72,13 @@
 </div>
 
 <div class="scanbar">
-  <label for="scan-input">扫码填入</label>
-  <input type="text" id="scan-input" placeholder="扫一台自动填入下一个空槽位，回车确认" autocomplete="off">
+  <label for="scan-input">扫码投入</label>
+  <input type="text" id="scan-input" placeholder="扫描 DUT 的 SN，回车投入下一个空槽（R 行 - S 列）" autocomplete="off">
+  <button class="ghost" onclick="clearIntake()" title="清空所有已扫入的 SN 与勾选">清空投入</button>
   <span id="scan-hint" class="muted"></span>
 </div>
 
-<section class="slots" id="slots">
+<section class="rack" id="slots">
   <div class="slots-empty muted">加载中…</div>
 </section>
 
