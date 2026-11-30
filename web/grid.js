@@ -19,21 +19,26 @@ const S = {
   selected: new Set(),
   sns: {},             // dut_id -> SN
   suites: [],
-  perRow: 10,          // 单排槽位个数（老化架一排放几台 DUT）
+  perRow: 10,          // 单排槽位个数（仅在机位没分配槽位时用于本地排版）
+  rack: { rows: 4, cols: 10, name: "A" },  // 服务端机架尺寸（机位配置页维护）
   flash: "",           // 刚扫入的槽位，短暂高亮
   pollTimer: null,
 };
 
 /* ---------------- 槽位编号（老化架位置） ----------------
- * 现场按"第几排第几个"认位置，所以槽位名由**位置**决定而不是机位名：
- *   单排 10 个时，第 1~10 个是 R1-S1…R1-S10，第 11 个开始是 R2-S1。
- * 位置顺序 = 机位列表顺序（config/dut_profiles 的文件名序），
- * 换板时按物理位置插在对应槽位即可，不用改名。
+ * 两种来源，优先级从高到低：
+ *   1. 机位档案里的 slot_code（机位配置页分配，服务端为准）—— 这才是"物理位置"
+ *   2. 没有分配槽位的机位：按机位列表顺序 + 本地"单排个数"换算（兼容老配置）
  * 用位置而不是"扫码先后"：同一块板扫两次不会改名，报告也永远对得上物理位置。
  */
 const PER_ROW_KEY = "moc_per_row";
 const PER_ROW_DEFAULT = 10;
 const PER_ROW_MAX = 40;
+
+/** 是否已经用上服务端分配的槽位（有一个机位带 slot_code 就算） */
+function useServerSlots() {
+  return S.duts.some((d) => d.slot_code);
+}
 
 function normPerRow(v) {
   const n = parseInt(v, 10);
@@ -41,21 +46,31 @@ function normPerRow(v) {
   return Math.min(PER_ROW_MAX, n);
 }
 
-/** 返回 dut_id -> "R1-S1" 的映射（按当前单排个数换算） */
+/** 返回 dut_id -> "R1-S1" 的映射 */
 function slotCodeMap() {
-  const n = normPerRow(S.perRow);
   const map = {};
-  S.duts.forEach((d, i) => {
-    map[d.dut_id] = `R${Math.floor(i / n) + 1}-S${(i % n) + 1}`;
-  });
+  const taken = new Set();
+  for (const d of S.duts) {
+    if (d.slot_code) { map[d.dut_id] = d.slot_code; taken.add(d.slot_code); }
+  }
+  // 没分配槽位的接着往后排，跳过已被占用的位置，避免两个机位抢同一格
+  const n = normPerRow(S.perRow);
+  let idx = 0;
+  for (const d of S.duts) {
+    if (map[d.dut_id]) continue;
+    let code;
+    do {
+      code = `R${Math.floor(idx / n) + 1}-S${(idx % n) + 1}`;
+      idx += 1;
+    } while (taken.has(code));
+    map[d.dut_id] = code;
+    taken.add(code);
+  }
   return map;
 }
 
 function slotCodeOf(dutId) {
-  const i = S.duts.findIndex((d) => d.dut_id === dutId);
-  if (i < 0) return "";
-  const n = normPerRow(S.perRow);
-  return `R${Math.floor(i / n) + 1}-S${(i % n) + 1}`;
+  return slotCodeMap()[dutId] || "";
 }
 
 /* ---------------- 加载 ---------------- */
@@ -74,6 +89,7 @@ async function loadDuts() {
   S.duts = (d.duts || []).filter((x) => x.enabled);
   S.dutById = {};
   for (const x of S.duts) S.dutById[x.dut_id] = x;
+  S.rack = d.rack || { rows: 4, cols: 10, name: "A" };
 }
 
 async function loadRuns() {
@@ -157,28 +173,78 @@ function slotState(dut) {
   return { key: "idle", label: st || "空闲", run };
 }
 
+function emptySlot(code) {
+  return `<div class="slot empty" title="空槽位 ${esc(code)}（点此去机位配置投入设备）"
+       onclick="location.href='/web/duts.html'">
+    <div class="slot-top"><span class="slot-code mono">${esc(code)}</span></div>
+    <div class="slot-name muted">空槽位</div>
+    <div class="slot-state muted">未投入设备</div>
+    <div class="slot-actions"></div>
+  </div>`;
+}
+
 function renderSlots() {
   const box = $("slots");
   if (!S.duts.length) {
-    box.innerHTML = '<div class="slots-empty muted">没有启用的机位（检查 config/dut_profiles/）</div>';
+    box.innerHTML = '<div class="slots-empty muted">还没有启用的机位 —— ' +
+      '<a class="link" href="/web/duts.html">去机位配置添加</a></div>';
     return;
   }
-  const n = normPerRow(S.perRow);
   const codes = slotCodeMap();
+  const byCode = {};
+  for (const d of S.duts) byCode[codes[d.dut_id]] = d;
 
-  // 按"排"切块：一排放 n 个，超出的自动进下一排（R2-S1、R2-S2…）
-  const rows = [];
-  for (let i = 0; i < S.duts.length; i += n) {
-    rows.push(S.duts.slice(i, i + n));
+  // 尺寸口径：机位一旦分配了槽位，就按服务端机架尺寸画满格子（空槽位也显示，
+  // 否则"这里本该有一台"看不出来）；全都没分配时才退回本地"单排个数"。
+  let rows = S.rack.rows || 4;
+  let cols = S.rack.cols || normPerRow(S.perRow);
+  if (!useServerSlots()) {
+    cols = normPerRow(S.perRow);
+    rows = Math.max(1, Math.ceil(S.duts.length / cols));
+  } else {
+    // 机位分配的槽位超出机架尺寸时，自动扩到能容纳的最大排/列，
+    // 不然刚配好的机位会蒸发在视野外
+    let maxR = 0, maxC = 0;
+    for (const c of Object.keys(byCode)) {
+      const m = /^R(\d+)-S(\d+)$/.exec(c);
+      if (m) { maxR = Math.max(maxR, +m[1]); maxC = Math.max(maxC, +m[2]); }
+    }
+    rows = Math.max(rows, maxR);
+    cols = Math.max(cols, maxC);
   }
 
-  box.innerHTML = rows.map((rowDuts, ri) => `
-    <div class="rack-row">
-      <div class="row-tag mono" title="第 ${ri + 1} 排（${rowDuts.length} 台）">R${ri + 1}</div>
-      <div class="rack-cells" style="grid-template-columns:repeat(${n}, minmax(96px, 1fr))">
-        ${rowDuts.map((dut) => slotCard(dut, codes[dut.dut_id] || "")).join("")}
-      </div>
-    </div>`).join("");
+  const out = [];
+  for (let r = 1; r <= rows; r++) {
+    const cells = [];
+    for (let c = 1; c <= cols; c++) {
+      const code = `R${r}-S${c}`;
+      const dut = byCode[code];
+      cells.push(dut ? slotCard(dut, code) : emptySlot(code));
+    }
+    const filled = cells.filter((h) => !h.includes("slot empty")).length;
+    out.push(`
+      <div class="rack-row">
+        <div class="row-tag mono" title="第 ${r} 排（${filled} 台）">R${r}</div>
+        <div class="rack-cells" style="grid-template-columns:repeat(${cols}, minmax(96px, 1fr))">
+          ${cells.join("")}
+        </div>
+      </div>`);
+  }
+  box.innerHTML = out.join("");
+
+  // 机位已按服务端槽位排布时，"单排个数"由「机位配置」决定，这里禁掉输入框 ——
+  // 两个地方都能改，迟早互相打脸
+  const el = $("f-perrow");
+  if (el) {
+    if (useServerSlots()) {
+      el.value = String(S.rack.cols || S.perRow);
+      el.disabled = true;
+      el.title = `机架尺寸已在「机位配置」中设定（${S.rack.rows} 排 × ${S.rack.cols} 列）`;
+    } else {
+      el.disabled = false;
+      el.title = "一排能放几台 DUT（机位未分配槽位时用于本地排版）";
+    }
+  }
 }
 
 function slotCard(dut, code) {

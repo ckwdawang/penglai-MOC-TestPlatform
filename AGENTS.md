@@ -410,9 +410,66 @@ MOC2.0 的 KK 要 9~10 小时。平台重启后 DUT 上的 `kk.py` 其实还在�
 - 防重复：同一 SN 已投入时拒绝并指出它占的槽位；槽位扫满时提示增加机位配置
 - 「清空投入」按钮同时清 SN 与勾选（扫错整批重来时用）
 
-> 注意：**槽位数量 = 启用的机位 profile 数量**。老化架有 40 个位置就得有 40 份
-> `config/dut_profiles/*.yaml`（每个位置一个 IP）。没有 profile 的位置不会出现在看板上，
-> 因为平台没有 IP 就无法下发测试。
+> 注意（2026-11-30 更新）：槽位号有两种来源。**机位在「机位配置」里分配了 `slot_code`
+> 就以服务端为准**；没分配的仍按上面的"位置 + 单排个数"本地换算（兼容老配置）。
+> 只要有一个机位带 `slot_code`，看板就按服务端 `rows × cols` 画满格子，空位显示"空槽位"。
+> 旧的"槽位数量 = profile 数量、40 位置要 40 份 yaml"的说法已经作废，见 4.7。
+
+#### 4.7 机位配置：档案搬到数据库（2026-11-30）
+
+**结论：`dut_profiles` 表是唯一真相，`config/dut_profiles/*.yaml` 降级为导入/导出源，运行时不读。**
+
+为什么搬：40 个槽位 = 40 个文件，改一排要开 10 个编辑器；文件系统没有事务，
+批量添加做到一半失败就是"半数生效"；两个浏览器同时改同一个 yaml，后写的静默覆盖；
+删除/改名还要跟 Windows 文件占用搏斗；谁在什么时候改了什么 IP 查不到。
+
+模型上把**位置**和**机器**拆开，这是关键：
+
+| 概念 | 存在哪 | 说明 |
+|---|---|---|
+| 机架尺寸 | `app_settings`（`rack_rows` / `rack_cols` / `rack_name`） | 4×10=40 槽位，决定看板画多少格 |
+| 设备档案 | `dut_profiles` | `slot_code` 为空 = 未分配物理位置，仍可在测试页选 |
+| 槽位占用 | `dut_profiles.rack + slot_code` 唯一索引 | 一格只能有一台 |
+
+硬约束（都是踩点）：
+
+- **`dut_id` 创建后不可改**：`runs.dut_id` / `lots` 存的是这个字符串，改名会让历史全变孤儿。改展示名请改 `name`。
+- **删除走软删除**（`deleted_at`）：跑过测试的机位只允许退役，`DELETE ?hard=true` 会被
+  `profiles.delete_profile()` 拒绝（`runs.count_runs()` 有记录时）。
+- **唯一索引用 partial index**（`WHERE deleted_at IS NULL`）：退役后 IP 与槽位立刻可被新设备复用；
+  恢复时若已被占，`dut_store.restore()` 先预检并给出中文原因，不让 `IntegrityError` 冒成 500。
+- **`os_ip` 唯一**：它是 DUT 独占锁的键（见第 6 节），两台填同一 IP 会出现"一台在跑、另一台也显示空闲"。
+- **部分更新只改显式传的字段**：`DutUpdate` 不能沿用 `DutCreate` 的默认值，否则"改个备注"会把
+  `enabled` 重置成 true、把 `rack` 搬回 A。
+- **账号密码只在填了才提交**：留空 = 保持原值，不是清空（否则改备注会把单独配的账号抹掉，回落到 env 公用账号）。
+- **密码落盘即加密**（`secret.py`，Fernet / AES-128-CBC + HMAC）：
+  - 库里存 `enc:v1:<token>`，`dut_store.get()` 返回时才解密，接口从不返回；
+  - 密钥来源：环境变量 `MOC_SECRET_KEY` 优先，否则 `data/.mpwy_key`（首次自动生成，`0600`）；
+  - **`data/.mpwy_key` 已加入 `.gitignore`，绝不能提交** —— 提交了等于把密文变明文；
+  - 换机器部署要把密钥一起带走，否则密码解不开（会打印一次告警并回落到 env 公用账号，
+    不会崩、也不会拿空密码去试登录）；`GET /api/security/key` 返回指纹便于核对；
+  - 导出默认导**密文**，`?plain=true` 才导明文（给"导进另一套密钥的平台"用）；
+  - 历史明文值（yaml 迁移来的）读时直通，写时自动加密，不需要迁移脚本。
+
+迁移：`app.py` 启动时 `dut_store.init_dut_db()` + `profiles.migrate_if_empty()`，
+**只在库为空且有 yaml 时跑一次**，之后不会覆盖 web 上的修改。
+
+新增接口（写操作一律 `admin`）：
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/duts?include_retired=` | 列表（含 `slot_code` / `busy`）+ `rack` 尺寸 |
+| POST | `/api/duts` | 新增一台 |
+| PUT | `/api/duts/{dut_id}` | 修改（只改传了的字段） |
+| DELETE | `/api/duts/{dut_id}?hard=` | 默认退役，`hard=true` 物理删除（限无历史） |
+| POST | `/api/duts/{dut_id}/restore` | 恢复退役机位 |
+| POST | `/api/duts/bulk` | 整排批量建（起始槽位 + 数量 + IP 递增） |
+| POST | `/api/duts/import` | 从 yaml 导入（`overwrite` 可选） |
+| GET | `/api/duts/export` | 导出 JSON（含密码，仅 admin） |
+| GET/PUT | `/api/rack` | 机架尺寸 |
+
+页面：`/web/duts.html`（三页导航都有"机位配置"入口）。点空格子就地投入设备，
+批量添加按 `per_row` 自动换成 R2-S1…；单条失败只进 `errors`，不影响其他槽位。
 
 #### 5. 并发唯一性（2026-11-27 修复，勿回退）
 

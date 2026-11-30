@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机位配置 · MOC 测试平台</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+
+<header>
+  <h1>机位配置</h1>
+  <span class="meta">
+    <span id="rack-info" class="muted"></span>
+    <span id="user-info"></span>
+    <a class="link" href="/web/">单台测试</a>
+    <a class="link" href="/web/grid.html">槽位看板</a>
+    <a class="link" href="/web/stats.html">统计与对比</a>
+  </span>
+</header>
+
+<div class="cfg-wrap">
+
+  <!-- ============ 机架与槽位 ============ -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>机架与槽位</h2>
+      <span class="muted" id="rack-stat"></span>
+    </div>
+
+    <div class="toolbar">
+      <div class="field field-narrow">
+        <label>机架名</label>
+        <input type="text" id="r-name" value="A" maxlength="16">
+      </div>
+      <div class="field field-narrow">
+        <label>排数</label>
+        <input type="number" id="r-rows" min="1" max="100" step="1" value="4">
+      </div>
+      <div class="field field-narrow">
+        <label>单排槽位</label>
+        <input type="number" id="r-cols" min="1" max="100" step="1" value="10">
+      </div>
+      <button onclick="saveRack()">保存尺寸</button>
+      <span class="spacer"></span>
+      <button class="ghost" onclick="openBulk()">批量添加</button>
+      <button class="ghost" onclick="importYaml()">从 YAML 导入</button>
+      <button class="ghost" onclick="exportDuts()">导出备份</button>
+      <button class="primary" onclick="openForm(null)">＋ 新增机位</button>
+    </div>
+
+    <div class="rack" id="rack">
+      <div class="slots-empty muted">加载中…</div>
+    </div>
+
+    <div class="cfg-legend">
+      <span><i class="dot ok"></i>启用</span>
+      <span><i class="dot warn"></i>已禁用</span>
+      <span><i class="dot err"></i>测试中</span>
+      <span><i class="dot muted"></i>空槽位</span>
+      <span class="muted">点任意格子可直接新增或编辑该槽位的机位</span>
+    </div>
+
+    <div id="unslotted" class="cfg-unslotted"></div>
+  </section>
+
+  <!-- ============ 机位列表 ============ -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>机位列表</h2>
+      <span class="muted" id="list-stat"></span>
+    </div>
+
+    <div class="toolbar">
+      <div class="field" style="flex:1;max-width:340px;margin-bottom:0">
+        <input type="text" id="q" placeholder="搜索 槽位 / 编号 / 名称 / IP"
+               oninput="renderTable()" autocomplete="off">
+      </div>
+      <label class="inline-checks">
+        <input type="checkbox" id="show-retired" onchange="reload()"> 含已退役
+      </label>
+    </div>
+
+    <div class="wrap-scroll">
+      <table class="grid" id="tbl">
+        <thead>
+          <tr>
+            <th style="width:88px">槽位</th>
+            <th style="width:120px">编号</th>
+            <th>名称</th>
+            <th style="width:140px">OS IP</th>
+            <th style="width:140px">BMC IP</th>
+            <th style="width:70px">env</th>
+            <th style="width:70px">套件</th>
+            <th style="width:64px">状态</th>
+            <th style="width:120px">操作</th>
+          </tr>
+        </thead>
+        <tbody id="tbody">
+          <tr><td colspan="9" class="empty">加载中…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+</div>
+
+<!-- ============ 新增 / 编辑 ============ -->
+<div class="modal-mask" id="mask" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="modal-head">
+      <span id="m-title">新增机位</span>
+      <button class="ghost" onclick="closeModal()">关闭</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="cfg-form">
+        <div class="field">
+          <label>机位编号 dut_id <span class="req">*</span></label>
+          <input type="text" id="f-dutid" placeholder="如 工位-001（创建后不可修改）" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>展示名</label>
+          <input type="text" id="f-name" placeholder="留空同编号" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>槽位号</label>
+          <input type="text" id="f-slot" placeholder="R1-S1，留空=未分配物理位置" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>基础 env <span class="req">*</span></label>
+          <select id="f-env">
+            <option value="dev">dev（MOC2.0）</option>
+            <option value="j43">j43（MOC1.5）</option>
+            <option value="demo">demo（演示，不连设备）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>默认套件</label>
+          <select id="f-suite"></select>
+        </div>
+        <div class="field">
+          <label>OS IP</label>
+          <input type="text" id="f-osip" placeholder="192.168.1.110" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>BMC IP</label>
+          <input type="text" id="f-bmcip" placeholder="可空（MOC1.5 无独立 BMC）" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>启用</label>
+          <span class="inline-checks">
+            <label><input type="checkbox" id="f-enabled" checked> 在测试页与看板可选</label>
+          </span>
+        </div>
+        <div class="field full">
+          <label>备注</label>
+          <input type="text" id="f-note" placeholder="如 班次 / 位置说明" autocomplete="off">
+        </div>
+      </div>
+
+      <details class="cfg-adv">
+        <summary>单独指定账号密码（留空则沿用 env 里的配置）</summary>
+        <div class="cfg-form">
+          <div class="field">
+            <label>OS 账号</label>
+            <input type="text" id="f-user" placeholder="留空沿用 env" autocomplete="off">
+          </div>
+          <div class="field">
+            <label>OS 密码</label>
+            <input type="password" id="f-pwd" placeholder="留空沿用 env；已存密码不会回显" autocomplete="new-password">
+          </div>
+        </div>
+        <p class="muted" style="font-size:11.5px;margin:6px 0 0">
+          密码在数据库里以 Fernet 密文保存，接口永不返回；编辑时账号/密码留空表示
+          <b>保持原值</b>，不会把已存的凭据清掉。<span id="key-info"></span>
+        </p>
+      </details>
+
+      <div class="modal-msg" id="m-msg"></div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="ghost danger-text" id="btn-retire" onclick="retireCurrent()"
+              style="display:none">退役</button>
+      <button class="ghost danger-text" id="btn-hard" onclick="hardDeleteCurrent()"
+              style="display:none">彻底删除</button>
+      <button class="ghost" id="btn-restore" onclick="restoreCurrent()"
+              style="display:none">恢复</button>
+      <span class="spacer"></span>
+      <button class="ghost" onclick="closeModal()">取消</button>
+      <button class="primary" id="btn-save" onclick="submitForm()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 批量添加 ============ -->
+<div class="modal-mask" id="bmask" onclick="if(event.target===this)closeBulk()">
+  <div class="modal modal-wide">
+    <div class="modal-head">
+      <span>批量添加槽位</span>
+      <button class="ghost" onclick="closeBulk()">关闭</button>
+    </div>
+
+    <div class="modal-body">
+      <p class="muted" style="margin:0 0 12px;font-size:12px">
+        从某个槽位起连续建 N 台，槽位号自动换行（列数按"单排槽位"）。
+        IP 留空则只建槽位档案，之后再单独填 —— 现场常常是先摆板、后配网。
+      </p>
+
+      <div class="cfg-form cfg-form-3">
+        <div class="field">
+          <label>起始槽位 <span class="req">*</span></label>
+          <input type="text" id="b-start" value="R1-S1" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>数量 <span class="req">*</span></label>
+          <input type="number" id="b-count" min="1" max="400" value="10">
+        </div>
+        <div class="field">
+          <label>机架</label>
+          <input type="text" id="b-rack" value="A" maxlength="16">
+        </div>
+
+        <div class="field">
+          <label>基础 env <span class="req">*</span></label>
+          <select id="b-env">
+            <option value="dev">dev（MOC2.0）</option>
+            <option value="j43">j43（MOC1.5）</option>
+            <option value="demo">demo（演示）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>默认套件</label>
+          <select id="b-suite"></select>
+        </div>
+        <div class="field">
+          <label>单排槽位（用于换行）</label>
+          <input type="number" id="b-perrow" min="1" max="100" value="10">
+        </div>
+
+        <div class="field">
+          <label>IP 起始（可空）</label>
+          <input type="text" id="b-ip" placeholder="192.168.1.101" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>IP 末段步长</label>
+          <input type="number" id="b-step" min="0" max="255" value="1">
+        </div>
+        <div class="field">
+          <label>编号前缀</label>
+          <input type="text" id="b-prefix" value="工位-" autocomplete="off">
+        </div>
+
+        <div class="field">
+          <label>起始编号（可空）</label>
+          <input type="number" id="b-seq" min="1" placeholder="留空接着最大号">
+        </div>
+        <div class="field">
+          <label>展示名模式</label>
+          <input type="text" id="b-pattern" value="{id}" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>启用</label>
+          <span class="inline-checks">
+            <label><input type="checkbox" id="b-enabled" checked> 建好后直接可测</label>
+          </span>
+        </div>
+      </div>
+
+      <div class="modal-msg" id="b-msg"></div>
+    </div>
+
+    <div class="modal-foot">
+      <span class="muted" style="font-size:11.5px">{id} = 编号，{code} = 槽位号</span>
+      <span class="spacer"></span>
+      <button class="ghost" onclick="closeBulk()">取消</button>
+      <button class="primary" id="btn-bulk" onclick="submitBulk()">开始创建</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="/web/common.js"></script>
+<script src="/web/duts.js"></script>
+</body>
+</html>

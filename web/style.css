@@ -728,3 +728,261 @@ a:focus-visible {
 .slot-elapsed { flex: none; }
 .slot-state { min-width: 0; font-size: 11.5px; overflow: hidden; }
 .slot-fct { flex: none; }
+
+/* ==================== 机位配置页（duts.html） ==================== */
+
+.cfg-wrap {
+  display: grid;
+  gap: 14px;
+  padding: 14px 20px 24px;
+}
+
+.cfg-legend {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.cfg-legend i.dot { margin-right: 5px; }
+
+/* 状态圆点：启用 / 禁用 / 测试中 / 空位 */
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.dot.ok { background: var(--ok); }
+.dot.warn { background: var(--warn); }
+.dot.err { background: var(--err); }
+.dot.muted { background: #c2c9d2; }
+
+/* ---------------- 槽位格子 ---------------- */
+
+.cfg-cell {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  padding: 8px 9px 7px;
+  min-height: 82px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color .12s, box-shadow .12s;
+}
+.cfg-cell:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, .08);
+}
+.cfg-cell.busy { border-color: #f0b9b9; background: #fffafa; }
+.cfg-cell.off { background: #fbfbfc; }
+.cfg-cell.retired { opacity: .55; background: #fafafa; }
+
+.cfg-cell .cell-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.cfg-cell .cell-code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
+.cfg-cell .cell-name {
+  font-size: 12px;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cfg-cell .cell-ip {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cfg-cell .cell-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  min-height: 15px;
+}
+.cfg-cell .cell-tag {
+  font-size: 10px;
+  line-height: 1.5;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #eef1f5;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.cfg-cell .cell-tag.err { background: #fdecec; color: var(--err); }
+
+/* 空槽位：虚线 + 只在 hover 时提示"投入"，平时保持安静，不抢有设备的格子 */
+.cfg-cell.empty {
+  border-style: dashed;
+  background: #fcfdfe;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.cfg-cell.empty .cell-code { color: #b6bec8; }
+.cfg-cell.empty .cell-add {
+  font-size: 11.5px;
+  color: #b6bec8;
+  margin-top: 8px;
+}
+.cfg-cell.empty:hover { background: #f5f9ff; }
+.cfg-cell.empty:hover .cell-code,
+.cfg-cell.empty:hover .cell-add { color: var(--accent); }
+
+.cfg-unslotted {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 11.5px;
+}
+.chip {
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  background: #fafbfc;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+
+table.grid tr.row-retired { opacity: .55; }
+td .link-btn {
+  background: none;
+  border: none;
+  padding: 0 6px 0 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+  font-family: inherit;
+}
+td .link-btn:hover { text-decoration: underline; }
+.danger-text { color: var(--err) !important; }
+
+/* ---------------- 弹窗 ---------------- */
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(23, 30, 40, .38);
+  display: none;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 60px 16px 24px;
+  overflow: auto;
+  z-index: 60;
+}
+.modal-mask.show { display: flex; }
+
+.modal {
+  background: var(--panel);
+  border-radius: var(--radius-lg);
+  border-top: 3px solid var(--accent);
+  width: min(720px, 96vw);
+  box-shadow: 0 12px 40px rgba(16, 24, 40, .18);
+  display: flex;
+  flex-direction: column;
+}
+.modal.modal-wide { width: min(920px, 96vw); }
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 500;
+}
+.modal-body { padding: 14px 16px; }
+.modal-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: #fafbfc;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+.modal-msg { margin-top: 10px; font-size: 12px; min-height: 17px; }
+.modal-msg.err { color: var(--err); }
+.modal-msg.ok { color: var(--ok); }
+.modal-msg.info { color: var(--muted); }
+.bulk-detail {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  max-height: 140px;
+  overflow: auto;
+  background: #fafbfc;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+}
+
+/* 表单：两列 / 三列，窄屏自动回落到单列 */
+.cfg-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 14px;
+}
+.cfg-form-3 { grid-template-columns: repeat(3, 1fr); }
+.cfg-form .field { margin-bottom: 10px; }
+.cfg-form .field label .req { color: var(--err); }
+
+.cfg-adv {
+  margin-top: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  background: #fafbfc;
+}
+.cfg-adv summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cfg-adv[open] summary { margin-bottom: 10px; }
+
+.field.field-narrow input { width: 92px; }
+.field.field-narrow select { width: 130px; }
+
+@media (max-width: 900px) {
+  .cfg-wrap { padding: 12px; }
+  .cfg-form, .cfg-form-3 { grid-template-columns: 1fr; }
+  .modal { padding: 0; }
+  .modal-mask { padding: 20px 10px; }
+}
+
+/* 空槽位：看板要能看出"这里本该有一台"，但不要抢有设备的格子的注意力 */
+.slot.empty {
+  border-style: dashed;
+  background: #fcfdfe;
+  cursor: pointer;
+}
+.slot.empty:hover { border-color: var(--accent); background: #f5f9ff; }
+.slot.empty .slot-code { color: #b6bec8; }
+.slot.empty .slot-name,
+.slot.empty .slot-state { font-size: 11.5px; color: #b6bec8; }
+.cfg-form .field.full { grid-column: 1 / -1; }

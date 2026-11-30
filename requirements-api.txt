@@ -5,3 +5,6 @@ uvicorn[standard]>=0.27,<1.0
 pydantic>=2.0,<3.0
 pyyaml>=5.4
 paramiko>=2.7
+# 机位密码（os_pass）落盘加密：Fernet。paramiko 本来也会带上它，
+# 但我们是直接 import，所以显式声明，避免哪天 paramiko 换实现就被动挂掉。
+cryptography>=3.4

@@ -16,6 +16,9 @@ build/
 data/test.db
 data/test.db-wal
 data/test.db-shm
+# 机位密码加密密钥。**绝对不能提交**：提交了等于把库里所有密文变成明文
+data/.mpwy_key
+data/_tmp_*
 data/api_env/
 data/sn_bind/
 data/material/

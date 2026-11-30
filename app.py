@@ -31,6 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import auth
+import dut_store
 import log_decode
 import log_retention
 import lot_orchestrator
@@ -40,6 +41,7 @@ import profiles
 import run_items
 import run_manager
 import runs
+import secret
 from db import (DB_PATH, count_tasks, get_task, init_db, list_tasks,
                 reset_incomplete_tasks)
 from executor import (DEFAULT_ENV, MAX_WORKERS, TASK_TIMEOUT_DEFAULT,
@@ -64,6 +66,15 @@ async def lifespan(app: FastAPI):
     run_items.init_run_items_db()
     lots.init_lots_db()
     auth.init_auth_db()
+    # 机位档案：从 config/dut_profiles/*.yaml 迁到数据库（只在库为空时自动跑一次）
+    dut_store.init_dut_db()
+    profiles.migrate_if_empty(
+        operator="migrate")
+    _ki = secret.key_info()
+    if _ki.get("available"):
+        print(f"[api] 机位密码加密已启用（来源 {_ki['source']}，指纹 {_ki['fingerprint']}）")
+    else:
+        print("[api] 警告：密码加密不可用，os_pass 将以明文存库")
     auth.purge_expired_sessions()
     auth.bootstrap_admin()
     reset = reset_incomplete_tasks()
@@ -407,15 +418,263 @@ def api_plan(suite: str = Query(..., description="suite 名，如 v2.0")) -> Dic
 
 
 @app.get("/api/duts")
-def api_duts() -> Dict[str, Any]:
-    """DUT 列表 + 当前占用情况。密码字段绝不返回。"""
-    items = profiles.list_profiles()
+def api_duts(include_retired: bool = Query(False, description="是否包含已退役机位")) -> Dict[str, Any]:
+    """机位列表 + 当前占用情况。密码字段绝不返回。"""
+    items = profiles.list_profiles(include_retired=include_retired)
     for item in items:
+        if item.get("retired"):
+            item["busy"] = False
+            item["active_run"] = None
+            item["active_status"] = None
+            continue
         active = runs.get_active_run(os_ip=item["os_ip"]) if item["os_ip"] else None
         item["busy"] = bool(active)
         item["active_run"] = active["id"] if active else None
         item["active_status"] = active["status"] if active else None
-    return {"total": len(items), "duts": items}
+    return {"total": len(items), "duts": items,
+            "rack": dut_store.get_settings()}
+
+
+# ==================== 机位配置（DUT 档案 CRUD） ====================
+#
+# 数据落在 SQLite（dut_store.py），config/dut_profiles/*.yaml 只作为导入/导出源，
+# 运行时不读 —— 两套真相迟早不一致，那种 bug 极难查。
+#
+# 写操作一律限 admin：一个 IP 填错，那一轮测试就是拿别的机器的结果当自己的结论。
+
+
+class DutCreate(BaseModel):
+    """新增一台机位。dut_id 是主键，创建后不可改（runs.dut_id 引用它）。"""
+
+    dut_id: str = Field(..., description="机位编号，允许中文（如 工位-001）")
+    name: Optional[str] = Field(default=None, description="展示名，默认同 dut_id")
+    env: str = Field(..., description="基础 env：dev / j43 / demo")
+    suite: Optional[str] = Field(default=None, description="默认 suite：v2.0 / v1.5 / demo")
+    os_ip: Optional[str] = Field(default=None, description="OS 地址（DUT 独占锁的键）")
+    bmc_ip: Optional[str] = None
+    os_user: Optional[str] = Field(default=None, description="留空则沿用 env 里的账号")
+    os_pass: Optional[str] = Field(default=None, description="留空则沿用 env 里的密码")
+    enabled: bool = True
+    rack: Optional[str] = "A"
+    slot_code: Optional[str] = Field(default=None, description="物理槽位，如 R1-S3；留空=未分配")
+    note: Optional[str] = None
+
+
+class DutUpdate(BaseModel):
+    """修改机位。**只有显式传了的字段会被改**，其余保持原值。
+
+    不能沿用 DutCreate 的默认值：那会让"改个备注"顺手把 enabled 重置成 true、
+    把 rack 搬回 A。
+    """
+
+    name: Optional[str] = None
+    env: Optional[str] = None
+    suite: Optional[str] = None
+    os_ip: Optional[str] = None
+    bmc_ip: Optional[str] = None
+    os_user: Optional[str] = None
+    os_pass: Optional[str] = None
+    enabled: Optional[bool] = None
+    rack: Optional[str] = None
+    slot_code: Optional[str] = None
+    note: Optional[str] = None
+
+
+class DutBulkCreate(BaseModel):
+    """从一个槽位起连续创建 N 台（老化架整排上架）。"""
+
+    start_slot: str = Field(default="R1-S1", description="起始槽位，如 R1-S1")
+    count: int = Field(default=10, ge=1, le=400)
+    rack: Optional[str] = "A"
+    env: str = Field(..., description="这批机器的基础 env")
+    suite: Optional[str] = None
+    os_ip: Optional[str] = Field(
+        default=None, description="IP 起始地址，留空则只建槽位、之后单独填")
+    ip_step: int = Field(default=1, ge=0, le=255, description="每台 IP 末段递增")
+    enabled: bool = True
+    id_prefix: str = Field(default="工位-", description="自动编号前缀，如 工位- -> 工位-001")
+    start_seq: Optional[int] = Field(default=None, description="编号起始，留空自动接着最大号")
+    per_row: Optional[int] = Field(default=None, description="单排个数，留空用机架设置")
+    name_pattern: Optional[str] = Field(
+        default="{id}", description="{code} 槽位号 / {id} 编号，可组合")
+    note: Optional[str] = None
+
+
+class RackConfig(BaseModel):
+    """机架尺寸：看板按 rows × cols 画满格子，空槽位也能显示。"""
+
+    rows: Optional[int] = Field(default=None, ge=1, le=100)
+    cols: Optional[int] = Field(default=None, ge=1, le=100)
+    name: Optional[str] = None
+
+
+def _require_admin(request: Request) -> Dict[str, Any]:
+    user = _current_user(request)
+    if not auth.can_admin(user):
+        raise _err(403, "FORBIDDEN", "需要管理员权限（admin）才能修改机位配置")
+    return user or {}
+
+
+@app.post("/api/duts", status_code=201)
+def api_create_dut(body: DutCreate, request: Request) -> Dict[str, Any]:
+    user = _require_admin(request)
+    try:
+        item = profiles.create_profile(
+            body.dut_id, body.model_dump(exclude={"dut_id"}),
+            operator=user.get("username") or "")
+    except profiles.ProfileError as exc:
+        raise _err(400, "INVALID_DUT", str(exc))
+    return {"dut": item}
+
+
+@app.post("/api/duts/bulk", status_code=201)
+def api_bulk_create_duts(body: DutBulkCreate, request: Request) -> Dict[str, Any]:
+    """整排创建。单条失败只记进 errors，不影响其他槽位 ——
+    40 个槽位不能因为第 17 个 IP 冲突就全废。"""
+    user = _require_admin(request)
+    payload: Dict[str, Any] = {
+        "env": body.env,
+        "suite": body.suite or "",
+        "enabled": body.enabled,
+        "rack": body.rack or "A",
+        "note": body.note or "",
+        "_per_row": body.per_row or 0,
+        "_ip_step": body.ip_step,
+        "os_ip": body.os_ip or "",
+    }
+    pattern = body.name_pattern or "{id}"
+    payload["name"] = ""
+    try:
+        res = profiles.bulk_create(
+            start_slot=body.start_slot, count=body.count, payload=payload,
+            id_prefix=body.id_prefix, start_seq=body.start_seq,
+            operator=user.get("username") or "")
+    except (profiles.ProfileError, dut_store.StoreError) as exc:
+        raise _err(400, "INVALID_DUT", str(exc))
+    # {code}/{id} 的替换在数据层拿不到生成后的编号，这里回填一次展示名
+    fixed = 0
+    for item in res["created"]:
+        want = (pattern.replace("{code}", item.get("slot_code") or "")
+                       .replace("{id}", item.get("dut_id") or ""))
+        if want and want != item.get("name"):
+            try:
+                profiles.update_profile(item["dut_id"], {"name": want},
+                                        operator=user.get("username") or "")
+                fixed += 1
+            except profiles.ProfileError:
+                pass
+    res["renamed"] = fixed
+    return res
+
+
+@app.post("/api/duts/import")
+def api_import_duts(request: Request, overwrite: bool = Query(False)) -> Dict[str, Any]:
+    """把 config/dut_profiles/*.yaml 导入数据库（迁移 / 拷机用）。"""
+    user = _require_admin(request)
+    return profiles.import_from_yaml(operator=user.get("username") or "",
+                                     overwrite=overwrite)
+
+
+@app.get("/api/duts/export")
+def api_export_duts(request: Request,
+                    plain: bool = Query(False, description="true=导出明文密码（默认密文）")) -> Response:
+    """导出全部档案为 JSON（**含密码**，仅 admin）。
+
+    默认导出密文：备份文件会被拷来拷去，明文等于把现场所有口令撒出去。
+    换机器部署时把 `data/.mpwy_key` 或 `MOC_SECRET_KEY` 一起带过去即可解密。
+    """
+    _require_admin(request)
+    data = profiles.export_yaml(plain=plain)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    suffix = "plain" if plain else "enc"
+    return Response(
+        content=json.dumps(data, ensure_ascii=False, indent=2),
+        media_type="application/json; charset=utf-8",
+        headers={"Content-Disposition":
+                 f'attachment; filename="dut_profiles_{suffix}_{stamp}.json"'},
+    )
+
+
+@app.get("/api/security/key")
+def api_key_info(request: Request) -> Dict[str, Any]:
+    """密钥状态（不含密钥本身）。换机器部署后用它核对指纹是否一致。"""
+    _require_admin(request)
+    return secret.key_info()
+
+
+@app.put("/api/duts/{dut_id}")
+def api_update_dut(dut_id: str, body: DutUpdate, request: Request) -> Dict[str, Any]:
+    user = _require_admin(request)
+    payload = body.model_dump(exclude_unset=True)
+    if not payload:
+        raise _err(400, "EMPTY_PATCH", "没有要修改的字段")
+    try:
+        item = profiles.update_profile(dut_id, payload,
+                                       operator=user.get("username") or "")
+    except profiles.ProfileError as exc:
+        raise _err(400, "INVALID_DUT", str(exc))
+    return {"dut": item}
+
+
+@app.post("/api/duts/{dut_id}/restore")
+def api_restore_dut(dut_id: str, request: Request) -> Dict[str, Any]:
+    user = _require_admin(request)
+    try:
+        ok = profiles.restore_profile(dut_id, operator=user.get("username") or "")
+    except profiles.ProfileError as exc:
+        raise _err(400, "INVALID_DUT", str(exc))
+    if not ok:
+        raise _err(404, "DUT_NOT_FOUND", f"没有可恢复的退役机位: {dut_id}")
+    return {"dut": profiles.public_profile(dut_id)}
+
+
+@app.delete("/api/duts/{dut_id}")
+def api_delete_dut(dut_id: str, request: Request,
+                   hard: bool = Query(False, description="true=物理删除（仅限从未跑过测试）")) -> Dict[str, Any]:
+    """默认退役（软删除，保留历史关联）；hard=true 才物理删除。"""
+    user = _require_admin(request)
+    try:
+        raw = profiles.get_profile(dut_id)
+    except profiles.ProfileError as exc:
+        if not hard:
+            raise _err(404, "DUT_NOT_FOUND", str(exc))
+        raw = {"os_ip": ""}
+    os_ip = (raw.get("os_ip") or "").strip()
+    active = runs.get_active_run(os_ip=os_ip) if os_ip else None
+    if active:
+        raise _err(409, "DUT_BUSY",
+                   f"{dut_id} 正在执行 run {active['id']}，先停止再操作")
+    try:
+        if hard:
+            ok = profiles.delete_profile(dut_id)
+        else:
+            ok = profiles.retire_profile(dut_id, operator=user.get("username") or "")
+    except profiles.ProfileError as exc:
+        raise _err(400, "INVALID_DUT", str(exc))
+    if not ok:
+        raise _err(404, "DUT_NOT_FOUND", f"机位不存在: {dut_id}")
+    return {"ok": True, "dut_id": dut_id, "hard": hard}
+
+
+@app.get("/api/rack")
+def api_rack() -> Dict[str, Any]:
+    """机架尺寸 + 槽位占用情况。看板据此画满格子（空槽位也要显示）。"""
+    cfg = dut_store.get_settings()
+    used = dut_store.used_slots(cfg["name"])
+    total = cfg["rows"] * cfg["cols"]
+    return {
+        **cfg,
+        "total": total,
+        "used": len(used),
+        "free": max(0, total - len(used)),
+        "slots": used,
+    }
+
+
+@app.put("/api/rack")
+def api_save_rack(body: RackConfig, request: Request) -> Dict[str, Any]:
+    _require_admin(request)
+    return dut_store.save_settings(rows=body.rows, cols=body.cols, name=body.name)
 
 
 @app.post("/api/runs", status_code=201)
