@@ -22,12 +22,8 @@ const S = {
 /* ---------------- 初始化 ---------------- */
 
 async function init() {
-  try {
-    const me = await api("/api/auth/me");
-    if (me && me.user) {
-      $("who").textContent = `${me.user.username}（${me.user.role}）`;
-    }
-  } catch (e) { /* 401 已跳转登录页 */ }
+  // 顶栏账号 + 角色标签统一在 common.js 渲染（四页同一套，避免文案漂移）
+  await loadWho();
 
   try {
     const h = await api("/health");
@@ -57,7 +53,7 @@ async function loadDuts() {
 function renderDuts() {
   const box = $("dut-list");
   if (!S.duts.length) {
-    box.innerHTML = `<div class="empty">config/dut_profiles 下没有可用的 profile</div>`;
+    box.innerHTML = `<div class="empty">还没有启用的机位 —— <a class="link" href="/web/duts.html">去机位配置添加</a></div>`;
     return;
   }
   box.innerHTML = S.duts.map((d) => {
@@ -186,7 +182,7 @@ function renderPlan() {
     <label class="test ${t.enabled ? "" : "inactive"}">
       <input type="checkbox" ${S.selected.has(t.test_id) ? "checked" : ""}
              onchange="toggleTest('${t.test_id}', this.checked)">
-      <span class="tid">${t.test_id}</span>
+      <span class="tid" title="${esc(t.test_id)}">${t.test_id}</span>
       <span class="mod" title="${esc(t.module)}">${esc(t.module)}</span>
       <span class="to">${t.timeout ?? "-"}s</span>
     </label>`).join("");

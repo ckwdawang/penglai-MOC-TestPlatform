@@ -65,6 +65,161 @@ function badge(status) {
   return `<span class="badge ${esc(s)}">${esc(s.toUpperCase())}</span>`;
 }
 
+/* ---------------- 顶栏账号与角色 ----------------
+ * 角色配色走工业 HMI 的约定：红=最高权限/危险，靛=开发，绿=常规操作，灰=只读。
+ * 文字用中文，因为现场看的是"我能不能动"，不是英文单词。
+ *
+ * 注意：后端 auth.ROLES 目前只有 admin / operator / viewer；
+ * owner 是预留位（未来加开发角色时不用再改前端）。
+ */
+const ROLE_META = {
+  admin:    { label: "管理员", cls: "role-admin" },
+  owner:    { label: "开发者", cls: "role-owner" },
+  operator: { label: "操作员", cls: "role-operator" },
+  viewer:   { label: "观察者", cls: "role-viewer" },
+};
+
+function roleChip(role) {
+  const m = ROLE_META[role] || { label: role || "未知", cls: "role-viewer" };
+  return `<span class="role-chip ${m.cls}" title="角色：${esc(role || "-")}">${esc(m.label)}</span>`;
+}
+
+/**
+ * 渲染顶栏账号：`用户名 + 角色标签`。
+ * 四个页面共用，避免再出现"某页显示英文 role、某页显示中文"的漂移。
+ * 返回当前用户对象（duts.js 需要 role 做写按钮灰化），失败返回 null。
+ */
+async function loadWho() {
+  const el = document.getElementById("who") || document.getElementById("user-info");
+  if (!el) return null;
+  try {
+    const me = await api("/api/auth/me");
+    const u = (me && me.user) || {};
+    el.innerHTML =
+      `<span class="who-name">${esc(u.username || "-")}</span>${roleChip(u.role)}`;
+    el.dataset.role = u.role || "";
+    return u;
+  } catch (e) {
+    return null;   // 未登录会由 api() 跳转登录页
+  }
+}
+
+/* ---------------- 顶栏批次进度胶囊 ----------------
+ * 老化架整批上架时，现场最关心的是"这批过到第几台"，而不是打开看板再数格子。
+ * 这里直接读 /api/lots 的实时计数（服务端用 derive_status 实时推导，不依赖落库状态）。
+ *
+ * 显示规则：
+ *   - 有 running 的批次 → 青色脉冲点 + `批次 通过/总数` + 底部进度条
+ *   - 没有 running，但最近一批在 30 分钟内结束 → 绿/红点 + `上批 通过/总数`
+ *     （刚跑完能立刻看到结论，不用去翻看板）
+ *   - 其余情况隐藏，不在顶栏留装饰性噪音
+ * 点击直接跳到该批次的看板视图（grid.html?lot=xxx）。
+ */
+const LOT_CHIP_MS = 15000;
+const LOT_CHIP_RECENT_MIN = 30;
+let _lotTimer = null;
+
+function _lotBucketSum(b) {
+  return ["pending", "running", "pass", "fail", "stopped", "error", "interrupted"]
+    .reduce((a, k) => a + (b && b[k] ? b[k] : 0), 0);
+}
+
+function _lotStageText(c) {
+  const f = c.fct || {};
+  const k = c.kk || {};
+  const fT = _lotBucketSum(f);
+  const kT = _lotBucketSum(k);
+  const fct = `FCT ${f.pass || 0}/${fT}`;
+  if (!c.need_kk) {
+    return `${fct}${f.fail ? ` · 未过 ${f.fail}` : ""}`;
+  }
+  return `${fct} · ${kT ? `KK ${k.pass || 0}/${kT}` : "KK 待开始"}`;
+}
+
+function _lotChipEl() {
+  let el = document.getElementById("lot-chip");
+  if (el) return el;
+  const nav = document.querySelector(".hdr-actions");
+  if (!nav) return null;
+  el = document.createElement("a");
+  el.id = "lot-chip";
+  el.className = "lot-chip";
+  el.hidden = true;
+  // 放在状态文字之前：数字类信息聚在一起，读的顺序是"批次 → 服务 → 页面"
+  nav.insertBefore(el, nav.firstChild);
+  return el;
+}
+
+function _renderLotChip(el, lot, running) {
+  const c = lot.counts || {};
+  const total = c.total || lot.expected || 0;
+  const pass = c.pass || 0;
+  const active = (c.pending || 0) + (c.running || 0);
+  const done = Math.max(0, total - active);
+  const pct = total ? Math.max(3, Math.round((done / total) * 100)) : 0;
+  const state = running ? "running" : (pass === total && total ? "pass" : "fail");
+
+  el.hidden = false;
+  el.className = `lot-chip ${state}`;
+  el.href = `/web/grid.html?lot=${encodeURIComponent(lot.id)}`;
+  el.title = `${lot.name || lot.id}\n${_lotStageText(c)}\n` +
+    `进行中 ${active} 台 · 已结束 ${done}/${total} 台\n点击查看该批次槽位看板`;
+  // 跑完的那批补一句"几台没过"：光看 39/40 分不清是"过 39"还是"跑了 39"
+  const tail = (!running && total - pass > 0) ? ` · ${total - pass} 挂` : "";
+  el.innerHTML =
+    `<i class="lot-dot"></i>` +
+    `<span class="lot-chip-txt">${running ? "批次" : "上批"} ` +
+    `<b>${pass}</b>/${total}${tail}</span>` +
+    `<span class="lot-chip-bar"><i style="width:${running ? pct : 100}%"></i></span>`;
+}
+
+async function loadLotChip() {
+  const el = _lotChipEl();
+  if (!el) return;
+  try {
+    const d = await api("/api/lots?limit=8");
+    const items = d.lots || [];
+    const running = items.find((x) => x.status === "running");
+    if (running) {
+      _renderLotChip(el, running, true);
+      return;
+    }
+    // 刚结束的那批：30 分钟内给个结论，过期就收起来
+    const last = items[0];
+    if (last && last.finished_at) {
+      const t = new Date(String(last.finished_at).replace(" ", "T")).getTime();
+      if (t && Date.now() - t < LOT_CHIP_RECENT_MIN * 60 * 1000) {
+        _renderLotChip(el, last, false);
+        return;
+      }
+    }
+    el.hidden = true;
+  } catch (e) {
+    // 接口不可用（未登录/服务重启）时安静隐藏，不要在顶栏留个错误标记
+    el.hidden = true;
+  }
+}
+
+function startLotChip() {
+  if (!document.querySelector(".hdr-actions")) return;
+  loadLotChip();
+  clearInterval(_lotTimer);
+  // 页面切到后台就停，切回来立刻补一次 —— 产线常把看板开一整天
+  _lotTimer = setInterval(() => {
+    if (!document.hidden) loadLotChip();
+  }, LOT_CHIP_MS);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && _lotTimer !== null) loadLotChip();
+});
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", startLotChip);
+} else {
+  startLotChip();
+}
+
 async function logout() {
   try {
     await fetch("/api/auth/logout", { method: "POST" });

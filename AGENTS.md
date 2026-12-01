@@ -349,6 +349,66 @@ MOC2.0 的 KK 要 9~10 小时。平台重启后 DUT 上的 `kk.py` 其实还在�
 - 数字统一 `font-variant-numeric: tabular-nums`，纵向对比不跳动
 - 键盘 `:focus-visible` 有明确描边
 
+#### 4.6.0 顶栏与账号（2026-12-01）
+
+四个页面（单台测试 / 槽位看板 / 统计 / 机位配置）共用同一套顶栏结构，**不要各写一套**：
+
+```html
+<header>
+  <div class="brand">
+    <span class="brand-mark">MO<span>C</span></span>   <!-- 斜切 7° 字标，C 用信号青 -->
+    <div class="brand-txt">
+      <span class="brand-name">页面名</span>
+      <span class="brand-sub">英文副标</span>
+    </div>
+    <span class="brand-div"></span>
+    <span class="who" id="who"></span>                 <!-- 账号 + 角色，由 common.js 渲染 -->
+  </div>
+  <nav class="hdr-actions">
+    <span id="env-info" class="hdr-stat">…</span>
+    <a class="hdr-btn is-current" href="/web/">当前页</a>
+    <a class="hdr-btn" href="…">其它页</a>
+    <a class="hdr-btn danger" href="#" onclick="logout()">退出</a>
+  </nav>
+</header>
+```
+
+- 高度固定 **96px**（原 50px 的两倍），`position: sticky; z-index: 30`
+  —— 低于抽屉（40）和弹窗（60），滚动时按钮始终在右上角
+- 底色是**工业信号蓝**渐变 `#08375F → #0B4C8C → #0D66AE`，白字；顶部 3px 青色信号线
+- 字标**不用外部字体**：内网离线部署时字体加载失败会退化成默认体，字标就散了。
+  只用等宽粗体 + `skewX(-7deg)` + 压印阴影 + 青色 `C`
+- 账号渲染统一走 `common.js` 的 `loadWho()`，**不要各页自己拼**，否则又会出现
+  "一页英文 role、一页中文角色"的漂移
+- 角色配色（工业 HMI 约定，都深色填充+白字，压在蓝底上仍可分）：
+  `管理员 admin #C62828` / `开发者 owner #5B45C8` / `操作员 operator #15794B` / `观察者 viewer #556270`
+- 后端 `auth.ROLES` 目前只有 `admin / operator / viewer`，`owner` 是前端预留位
+- 当前页按钮用 `.is-current`（白底反色），不用下划线
+- ≤1100px 时顶栏自动 `flex-wrap`、隐藏 `hdr-stat`；≤900px 缩小字标
+
+**批次进度胶囊**（`common.js` 的 `startLotChip()`，四个页面自动生效，HTML 不用写）：
+
+- 位置：`.hdr-actions` 最前面（由 common.js 动态插入，id `lot-chip`），读的是
+  `/api/lots?limit=8` 的**实时推导状态**（服务端 `derive_status`，不依赖落库 status）
+- 三种形态：
+  - 有 `running` 批次 → 青点脉冲 + `批次 通过/总数` + 底部进度条（已结束台数/总数）
+  - 无进行中、但最近一批在 **30 分钟内**结束 → 绿/红点 + `上批 通过/总数 · N 挂`
+  - 其余 → **隐藏**（不在顶栏留装饰性噪音）
+- 点击跳 `/web/grid.html?lot=<id>`，直接落到该批次看板
+- 15s 轮询，`document.hidden` 时跳过；接口失败静默隐藏（不发红）
+- `.lot-chip[hidden]` 必须显式 `display:none` —— `display:inline-flex` 会盖掉 `[hidden]` 的 UA 样式
+- ≤900px 隐藏胶囊
+
+#### 4.6.0b 单台测试页三栏等高（2026-12-01）
+
+`.layout3`：`280px 300px minmax(0,1fr)` 三列，`align-items: stretch` 让
+「机位选择 / 测试记录 / 发起测试」自动等高（行高 = 最高那块），列表内部各自滚动。
+
+- 旧版是"左栏两块叠着、右栏一块"，左右底边对不齐，看着像页面没加载完
+- `#test-list` 在该页改为 `flex: 1` 撑满剩余高度，不再用固定的 `max-height: 320px`
+- 测试项行 `grid-template-columns: 22px 96px minmax(0,1fr) 60px`，
+  `.tid` 必须 `overflow: hidden; text-overflow: ellipsis`，否则长 ID 会压到模块名上
+
 #### 4.6.1 槽位抽屉（日志窗口）尺寸
 
 日志抽屉是排查主入口，宽度不能写死：

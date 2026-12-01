@@ -506,11 +506,8 @@ async function loadKeyInfo() {
 
 async function init() {
   bindDelegates();
-  try {
-    const me = await api("/api/auth/me");
-    C.role = (me.user && me.user.role) || "";
-    $("user-info").textContent = `${me.user.username}（${me.user.role}）`;
-  } catch (e) { /* 未登录会跳转 */ }
+  const me = await loadWho();
+  C.role = (me && me.role) || "";
   applyRole();
   loadKeyInfo();
   await loadSuites();

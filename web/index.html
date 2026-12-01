@@ -12,30 +12,40 @@
 <body>
 
 <header>
-  <h1>MOC 测试平台</h1>
-  <span class="meta">
-    <span id="env-info">连接中…</span>
-    <span class="hdr-user" id="who"></span>
-    <a class="link" href="/web/grid.html">槽位看板</a>
-    <a class="link" href="/web/stats.html">统计与对比</a>
-    <a class="link" href="/web/duts.html">机位配置</a>
-    <a class="link" href="#" onclick="logout();return false;">退出</a>
-  </span>
+  <div class="brand">
+    <span class="brand-mark">MO<span>C</span></span>
+    <div class="brand-txt">
+      <span class="brand-name">测试平台</span>
+      <span class="brand-sub">FCT / KK Automation</span>
+    </div>
+    <span class="brand-div"></span>
+    <span class="who" id="who"></span>
+  </div>
+  <nav class="hdr-actions">
+    <span id="env-info" class="hdr-stat">连接中…</span>
+    <a class="hdr-btn is-current" href="/web/">单台测试</a>
+    <a class="hdr-btn" href="/web/grid.html">槽位看板</a>
+    <a class="hdr-btn" href="/web/stats.html">统计与对比</a>
+    <a class="hdr-btn" href="/web/duts.html">机位配置</a>
+    <a class="hdr-btn danger" href="#" onclick="logout();return false;">退出</a>
+  </nav>
 </header>
 
 <div id="toast"></div>
 
-<main class="layout">
+<main class="layout3">
 
-  <aside class="panel">
-    <h2>待测机（DUT）</h2>
-    <div id="dut-list"><div class="empty">加载中…</div></div>
+  <section class="panel col-dut">
+    <h2>机位选择（DUT）</h2>
+    <div class="panel-scroll" id="dut-list"><div class="empty">加载中…</div></div>
+  </section>
 
-    <h2 style="margin-top:16px">最近运行</h2>
-    <div class="history" id="history"><div class="empty">暂无记录</div></div>
-  </aside>
+  <section class="panel col-hist">
+    <h2>测试记录</h2>
+    <div class="panel-scroll history" id="history"><div class="empty">暂无记录</div></div>
+  </section>
 
-  <section class="panel">
+  <section class="panel col-run">
     <h2>发起一轮测试</h2>
 
     <div class="grid3">

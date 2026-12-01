@@ -169,10 +169,7 @@ function renderCompare() {
 /* ---------------- 启动 ---------------- */
 
 (async function init() {
-  try {
-    const me = await api("/api/auth/me");
-    if (me && me.user) $("who").textContent = `${me.user.username}（${me.user.role}）`;
-  } catch (e) { /* 401 已跳转 */ }
+  await loadWho();
   await loadDuts();
   await loadStats();
   await loadRuns();

@@ -12,15 +12,24 @@
 <body>
 
 <header>
-  <h1>槽位看板</h1>
-  <span class="meta">
-    <span id="env-info">连接中…</span>
-    <span id="poll-info" class="muted"></span>
-    <span id="user-info"></span>
-    <a class="link" href="/web/">单台测试</a>
-    <a class="link" href="/web/stats.html">统计与对比</a>
-    <a class="link" href="/web/duts.html">机位配置</a>
-  </span>
+  <div class="brand">
+    <span class="brand-mark">MO<span>C</span></span>
+    <div class="brand-txt">
+      <span class="brand-name">槽位看板</span>
+      <span class="brand-sub">Aging Rack Board</span>
+    </div>
+    <span class="brand-div"></span>
+    <span class="who" id="who"></span>
+  </div>
+  <nav class="hdr-actions">
+    <span id="env-info" class="hdr-stat">连接中…</span>
+    <span id="poll-info" class="hdr-stat"></span>
+    <a class="hdr-btn" href="/web/">单台测试</a>
+    <a class="hdr-btn is-current" href="/web/grid.html" aria-current="page">槽位看板</a>
+    <a class="hdr-btn" href="/web/stats.html">统计与对比</a>
+    <a class="hdr-btn" href="/web/duts.html">机位配置</a>
+    <a class="hdr-btn danger" href="#">退出</a>
+  </nav>
 </header>
 
 <div class="toolbar grid-toolbar">

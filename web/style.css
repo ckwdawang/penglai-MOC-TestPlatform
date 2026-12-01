@@ -28,28 +28,258 @@ body {
   line-height: 1.6;
 }
 
+/* ==================== 顶栏（信号蓝工业风） ====================
+ * 高度 96px ≈ 原来的两倍：现场多是 1080p 挂在产线看板，字大一号才看得清。
+ * sticky 是因为滚到测试项列表底部时还要能看状态/点停止。
+ * 颜色取工业信号蓝（RAL 5010 附近），白字保证远距离可读。
+ */
 header {
-  background: var(--panel);
-  border-top: 3px solid var(--accent);
-  border-bottom: 1px solid var(--border);
-  padding: 12px 20px;
+  position: sticky;
+  top: 0;
+  z-index: 30;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
+  height: 96px;
+  padding: 0 22px;
+  background: linear-gradient(100deg, #08375F 0%, #0B4C8C 46%, #0D66AE 100%);
+  border-bottom: 1px solid #062B4C;
+  box-shadow: 0 3px 12px rgba(6, 36, 64, .22);
+  color: #fff;
 }
 
-header h1 {
-  font-size: 15px;
+/* 顶部一条青色"通电"信号线，工业面板的常见暗示 */
+header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, #3FB2E8, #9BDCF7 38%, #3FB2E8);
+}
+
+/* ---- 左侧：字标 + 账号（账号紧跟在"测试平台"右边） ---- */
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* 艺术字：等宽粗体 + 斜切 7° + 压印阴影，字母 C 用信号青点亮。
+   不用外部字体（内网离线部署，字体文件加载失败会退化成默认体，字标就散了）。 */
+.brand-mark {
+  position: relative;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: .06em;
+  color: #fff;
+  transform: skewX(-7deg);
+  text-shadow: 0 1px 0 #05233D, 0 3px 10px rgba(0, 0, 0, .35);
+  padding: 0 .12em;
+  white-space: nowrap;
+}
+.brand-mark span { color: #4FC3F7; }
+
+/* 字标下沿一道青色短线，像设备铭牌的基线 */
+.brand-mark::after {
+  content: "";
+  position: absolute;
+  left: .12em;
+  right: .12em;
+  bottom: -7px;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, #4FC3F7, rgba(79, 195, 247, 0));
+}
+
+.brand-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+}
+.brand-name {
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: .34em;
+  color: #fff;
+  white-space: nowrap;
+}
+.brand-sub {
+  font-size: 9.5px;
+  letter-spacing: .18em;
+  color: rgba(255, 255, 255, .55);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.brand-div {
+  width: 1px;
+  height: 36px;
+  background: rgba(255, 255, 255, .24);
+  margin: 0 2px;
+}
+
+/* ---- 账号与角色标签 ---- */
+
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.who-name {
+  font-size: 13px;
   font-weight: 500;
-  margin: 0;
+  color: #fff;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-header .meta {
-  color: var(--muted);
-  font-size: 12px;
+/* 角色色按工业 HMI 约定：红=最高权限，靛=开发，绿=常规操作，灰=只读。
+   都用深色填充 + 白字，压在信号蓝顶栏上仍然分得清。 */
+.role-chip {
+  font-size: 11px;
+  line-height: 1.75;
+  padding: 0 9px;
+  border-radius: 20px;
+  color: #fff;
+  font-weight: 500;
+  letter-spacing: .03em;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, .32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+.role-admin    { background: #C62828; }
+.role-owner    { background: #5B45C8; }
+.role-operator { background: #15794B; }
+.role-viewer   { background: #556270; }
+
+/* ---- 右侧：操作按钮组，固定在右上角 ---- */
+
+.hdr-actions {
   margin-left: auto;
   display: flex;
-  gap: 16px;
+  align-items: center;
+  gap: 8px;
+}
+.hdr-stat {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, .66);
+  white-space: nowrap;
+  margin-right: 4px;
+}
+
+.hdr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, .28);
+  background: rgba(255, 255, 255, .10);
+  color: #fff;
+  font-size: 12.5px;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .14s, border-color .14s, transform .06s;
+}
+.hdr-btn:hover {
+  background: rgba(255, 255, 255, .2);
+  border-color: rgba(255, 255, 255, .5);
+  color: #fff;
+}
+.hdr-btn:active { transform: translateY(1px); }
+.hdr-btn:focus-visible {
+  outline: 2px solid #9BDCF7;
+  outline-offset: 2px;
+}
+
+/* 当前页：白底反色，一眼知道自己在哪 */
+.hdr-btn.is-current {
+  background: rgba(255, 255, 255, .94);
+  border-color: #fff;
+  color: #0B4C8C;
+  font-weight: 500;
+}
+.hdr-btn.is-current:hover { background: #fff; color: #0B4C8C; }
+
+.hdr-btn.danger { color: #FFD9D9; }
+.hdr-btn.danger:hover {
+  background: rgba(198, 40, 40, .85);
+  border-color: #E05A5A;
+  color: #fff;
+}
+
+/* ---- 批次进度胶囊（common.js 动态插入，四个页面通用） ---- */
+
+.lot-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px 2px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, .16);
+  border: 1px solid rgba(255, 255, 255, .40);
+  color: #fff;
+  font-size: 12.5px;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background .14s, border-color .14s;
+}
+/* display:inline-flex 会盖掉 [hidden] 的 UA 样式，必须显式声明 */
+.lot-chip[hidden] { display: none; }
+.lot-chip:hover {
+  background: rgba(255, 255, 255, .22);
+  border-color: rgba(255, 255, 255, .55);
+  color: #fff;
+}
+.lot-chip b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: #4FC3F7;
+}
+.lot-chip.running .lot-dot { animation: lot-pulse 1.8s ease-out infinite; }
+.lot-chip.pass .lot-dot { background: #3DDC84; }
+.lot-chip.fail .lot-dot { background: #FF7B72; }
+
+/* 底部 2px 进度条：不用读数字也能看出跑到哪了 */
+.lot-chip-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, .18);
+}
+.lot-chip-bar i {
+  display: block;
+  height: 100%;
+  background: #4FC3F7;
+  transition: width .35s ease;
+}
+.lot-chip.pass .lot-chip-bar i { background: #3DDC84; }
+.lot-chip.fail .lot-chip-bar i { background: #FF7B72; }
+
+@keyframes lot-pulse {
+  0%   { box-shadow: 0 0 0 0 rgba(79, 195, 247, .55); }
+  70%  { box-shadow: 0 0 0 7px rgba(79, 195, 247, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(79, 195, 247, 0); }
 }
 
 .layout {
@@ -58,6 +288,53 @@ header .meta {
   gap: 14px;
   padding: 14px 20px 24px;
   align-items: start;
+}
+
+/* 单台测试页：机位 / 记录 / 发起测试 三栏同高
+ * 用 stretch 让同一行的三块自动等高（行高 = 最高那块），列表内部各自滚动。
+ * 以前是"左栏两块叠着、右栏一块"，左右底边对不齐，看着像页面没加载完。 */
+.layout3 {
+  display: grid;
+  grid-template-columns: 280px 300px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px 20px 24px;
+  align-items: stretch;
+}
+.layout3 > .col-dut,
+.layout3 > .col-hist,
+.layout3 > .col-run {
+  display: flex;
+  flex-direction: column;
+  min-height: 420px;
+  overflow: hidden;
+}
+.layout3 .panel-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.layout3 .panel-scroll.history { margin-top: 0; }
+
+/* 发起测试：表单固定，测试项列表占满剩余高度并自己滚 */
+.layout3 .col-run #test-list {
+  flex: 1 1 auto;
+  min-height: 140px;
+  max-height: none;
+}
+
+@media (max-width: 1280px) {
+  .layout3 {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+  .layout3 > .col-run { grid-column: 1 / -1; }
+  .layout3 > .col-dut,
+  .layout3 > .col-hist,
+  .layout3 > .col-run { min-height: 0; }
+}
+
+@media (max-width: 900px) {
+  .layout3 { grid-template-columns: minmax(0, 1fr); padding: 10px; gap: 10px; }
+  .layout3 > .col-run { grid-column: auto; }
 }
 
 .panel {
@@ -134,7 +411,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .tests { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
 .test {
   display: grid;
-  grid-template-columns: 22px 64px minmax(0,1fr) 60px;
+  grid-template-columns: 22px 96px minmax(0,1fr) 60px;
   gap: 6px;
   align-items: center;
   padding: 5px 9px;
@@ -143,7 +420,13 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .test:last-child { border-bottom: none; }
 .test.inactive { opacity: .5; }
-.test .tid { font-family: var(--mono); color: var(--muted); }
+.test .tid {
+  font-family: var(--mono);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .test .mod { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .test .to { color: var(--muted); text-align: right; }
 
@@ -245,11 +528,18 @@ a.link:hover { text-decoration: underline; }
 .login-card {
   background: var(--panel);
   border: 1px solid var(--border);
+  border-top: 3px solid #0B4C8C;   /* 与内页顶栏同一个信号蓝，视觉上接得住 */
   border-radius: 12px;
   padding: 28px;
   width: 340px;
+  box-shadow: 0 6px 24px rgba(9, 44, 78, .10);
 }
-.login-card h1 { font-size: 15px; font-weight: 500; margin: 0 0 4px; }
+.login-card h1 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  margin: 0 0 4px;
+}
 .login-card input[type=text], .login-card input[type=password] {
   width: 100%; padding: 7px 10px; border: 1px solid var(--border);
   border-radius: 6px; font-size: 13px; font-family: inherit; background: #fff; color: var(--text);
@@ -374,9 +664,20 @@ button.ghost { background: var(--panel); color: var(--text); border: 1px solid v
   .layout { grid-template-columns: 240px minmax(0, 1fr); }
 }
 
+@media (max-width: 1100px) {
+  /* 顶栏在窄屏不再固定 96px：品牌名和按钮都是 nowrap，硬撑会横向溢出 */
+  header { height: auto; padding: 10px 16px; gap: 12px; flex-wrap: wrap; }
+  .brand-sub { display: none; }
+  .hdr-actions { flex-wrap: wrap; }
+  .hdr-stat { display: none; }
+}
+
 @media (max-width: 900px) {
-  header { flex-wrap: wrap; row-gap: 6px; }
-  header .meta { margin-left: 0; flex-wrap: wrap; gap: 10px; }
+  .lot-chip { display: none; }
+  .brand-mark { font-size: 26px; }
+  .brand-name { font-size: 13px; letter-spacing: .2em; }
+  .brand-div { display: none; }
+  .hdr-btn { height: 30px; padding: 0 11px; font-size: 12px; }
 
   .layout {
     grid-template-columns: minmax(0, 1fr);

@@ -939,10 +939,7 @@ async function init() {
   } catch (e) {
     $("env-info").textContent = "服务未就绪";
   }
-  try {
-    const me = await api("/api/auth/me");
-    $("user-info").textContent = `${me.user.username}（${me.user.role}）`;
-  } catch (e) { /* 未登录会跳转 */ }
+  await loadWho();
 
   await loadSuites();
   loadPerRow();          // 先读出单排个数，首屏就按 R/S 排布
