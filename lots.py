@@ -110,8 +110,8 @@ def get_lot(lot_id: str, with_runs: bool = True) -> Optional[Dict[str, Any]]:
         lot["counts"] = _counts(conn, lot_id, lot.get("stages") or "")
         if with_runs:
             rows = conn.execute(
-                "SELECT id, dut_id, os_ip, suite, sn, test_mode, stages, status,"
-                " exit_code, report_dir, round_stamp, error_msg,"
+                "SELECT id, dut_id, os_ip, slot_code, suite, sn, test_mode, stages,"
+                " status, exit_code, report_dir, round_stamp, error_msg,"
                 " created_at, started_at, finished_at"
                 " FROM runs WHERE lot_id = ? ORDER BY created_at, dut_id",
                 (lot_id,),

@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS runs (
     id          TEXT PRIMARY KEY,
     dut_id      TEXT NOT NULL,
     os_ip       TEXT,
+    slot_code   TEXT,
     suite       TEXT,
     plan_suite  TEXT,
     sn          TEXT,
@@ -160,6 +161,11 @@ def init_runs_db() -> None:
             # KK 断点续跑标记：为 1 时 KK 阶段加 --kk-resume，
             # 接管 DUT 上已在跑的进程，不重新开始一轮 9 小时的老化
             conn.execute("ALTER TABLE runs ADD COLUMN resume INTEGER DEFAULT 0")
+        if "slot_code" not in cols:
+            # 下发那一刻的物理槽位快照（R2-S3）。机位档案可能被退役/删除/
+            # 换位置，槽位号只存在于 dut_profiles 一张表里；不快照的话，
+            # 事后查"这台机器当时在第几排第几个"就永久丢失了。
+            conn.execute("ALTER TABLE runs ADD COLUMN slot_code TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS ix_runs_lot ON runs(lot_id)")
 
 
@@ -184,13 +190,16 @@ def create_run(dut_id: str, suite: str, sn: str = "", test_mode: str = "formal",
                operator: str = "", os_ip: str = "",
                plan_suite: str = "", run_id: str = "",
                skip_env_check: bool = False,
-               lot_id: str = "") -> Dict[str, Any]:
+               lot_id: str = "", slot_code: str = "") -> Dict[str, Any]:
     """创建一轮测试（pending）。该 OS IP 已被占用时抛 ValueError。
 
     suite      : 用户选择的原始 suite（写进历史，便于阅读）
     plan_suite : 实际执行的 suite（勾选测试项时为临时 suite 名）
     run_id     : 允许外部预生成 id（便于先生成临时 plan 文件名）
     lot_id     : 所属批次；为空表示单台提交
+    slot_code  : 下发那一刻的物理槽位快照，由 run_manager 从 profile 拷过来。
+                 刻意做成快照而不是关联查询：槽位会变（换板、退役、复用），
+                 历史必须保留"当时在哪"，否则排查老化架问题时对不上位置。
     """
     run_id = run_id or new_run_id()
     stage_list = stages or ["fct"]
@@ -208,11 +217,13 @@ def create_run(dut_id: str, suite: str, sn: str = "", test_mode: str = "formal",
     try:
         with get_conn(write=True) as conn:
             conn.execute(
-                "INSERT INTO runs (id, dut_id, os_ip, suite, plan_suite, sn, test_mode,"
-                " stages, kk_version, status, exit_code, log_dir, report_dir, operator,"
-                " error_msg, skip_env_check, lot_id, created_at, started_at, finished_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,NULL,?,NULL,?,NULL,?,?,?,NULL,NULL)",
-                (run_id, dut_id, os_ip or None, suite, plan_suite or suite, sn, test_mode,
+                "INSERT INTO runs (id, dut_id, os_ip, slot_code, suite, plan_suite,"
+                " sn, test_mode, stages, kk_version, status, exit_code, log_dir,"
+                " report_dir, operator, error_msg, skip_env_check, lot_id,"
+                " created_at, started_at, finished_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,?,NULL,?,NULL,?,?,?,NULL,NULL)",
+                (run_id, dut_id, os_ip or None, slot_code or None, suite,
+                 plan_suite or suite, sn, test_mode,
                  ",".join(stage_list), kk_version, RunStatus.PENDING,
                  f"logs/runs/{run_id}", operator, 1 if skip_env_check else 0,
                  lot_id or None, created),

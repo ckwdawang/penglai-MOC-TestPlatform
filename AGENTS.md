@@ -514,7 +514,7 @@ MOC2.0 的 KK 要 9~10 小时。平台重启后 DUT 上的 `kk.py` 其实还在�
 迁移：`app.py` 启动时 `dut_store.init_dut_db()` + `profiles.migrate_if_empty()`，
 **只在库为空且有 yaml 时跑一次**，之后不会覆盖 web 上的修改。
 
-新增接口（写操作一律 `admin`）：
+新增接口（写操作一律 `admin` / `owner`）：
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
@@ -530,6 +530,15 @@ MOC2.0 的 KK 要 9~10 小时。平台重启后 DUT 上的 `kk.py` 其实还在�
 
 页面：`/web/duts.html`（三页导航都有"机位配置"入口）。点空格子就地投入设备，
 批量添加按 `per_row` 自动换成 R2-S1…；单条失败只进 `errors`，不影响其他槽位。
+
+**槽位快照（2026-12-02）**：`runs.slot_code` 在下发那一刻从 profile 拷一份，
+由 `run_manager.submit_run()` 传给 `runs.create_run(slot_code=...)`。
+
+- 为什么冗余存一份：槽位会变（换板、退役、同位置换新机），档案表只反映"现在"，
+  历史必须保留"当时"。不做 join，档案删了也不影响历史。
+- 老库迁移：`init_runs_db()` 里 `PRAGMA table_info` 判断后 `ALTER TABLE runs ADD COLUMN slot_code TEXT`，
+  老 run 该列为 NULL（表示"快照机制上线前产生的记录"），不做回填。
+- 前端展示：单台页运行详情 `#r-meta`、看板抽屉 `#dw-meta` 都会带出「槽位 R2-S3」。
 
 #### 5. 并发唯一性（2026-11-27 修复，勿回退）
 
@@ -580,5 +589,17 @@ GET  /api/stats/compare?a=&b=      两轮结果对比
 #### 8. 访问控制
 
 - 管理员预置、**不开放自助注册**：`py -3.9 auth.py create-user --name X --role operator`
-- 角色：`admin` / `operator` / `viewer`；发起测试与停止需 operator 及以上
+- 角色（`auth.ROLES`，权限是包含关系）：`owner` ⊃ `admin` ⊃ `operator` ⊃ `viewer`
+
+| 角色 | 定位 | 发起/停止测试 | 改机位配置、导密钥 |
+|---|---|---|---|
+| `owner` | **平台开发者**，维护平台本身 | ✅ | ✅ |
+| `admin` | 现场管理员 | ✅ | ✅ |
+| `operator` | 操作员，跑测 | ✅ | ❌ |
+| `viewer` | 只读观察 | ❌ | ❌ |
+
+- 判定集中在 `auth.can_run()` / `auth.can_admin()`：`CAN_RUN = (owner, admin, operator)`，
+  `CAN_ADMIN = (owner, admin)`；**新增角色只改这两个元组 + `ROLES`**，不要散落 if 判断
+- owner 只能从服务器 CLI 创建（`--role owner`），**不要做成 web 可分配**：
+  否则拿到 admin 的人可以给自己升到 owner，等于没有分级
 - `runs.operator` 自动取登录用户名，前端无需填写

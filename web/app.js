@@ -349,8 +349,11 @@ function renderRun(run) {
   $("r-id").textContent = run.id;
   $("r-status").innerHTML = badge(run.status);
   const skip = run.skip_env_check ? " · <span style=\"color:var(--warn)\">已跳过环境检查</span>" : "";
+  // 槽位是下发时的快照：机位后来换位置或退役，这里仍显示当初那一格
+  const slot = run.slot_code
+    ? ` · 槽位 <span class="mono">${esc(run.slot_code)}</span>` : "";
   $("r-meta").innerHTML =
-    `${run.dut_id} · ${run.suite} · ${run.test_mode}`
+    `${esc(run.dut_id)}${slot} · ${esc(run.suite)} · ${esc(run.test_mode)}`
     + (run.exit_code != null ? ` · exit=${run.exit_code}` : "")
     + skip;
 

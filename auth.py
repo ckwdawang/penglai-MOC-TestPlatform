@@ -16,6 +16,7 @@
 命令行：
   py -3.9 auth.py list
   py -3.9 auth.py create-user --name zhangsan --role operator
+  py -3.9 auth.py create-user --name dev --role owner     # 平台开发者，全权限
   py -3.9 auth.py reset-password --name zhangsan
   py -3.9 auth.py disable --name zhangsan
   py -3.9 auth.py enable  --name zhangsan
@@ -38,11 +39,13 @@ SESSION_TTL_HOURS = int((os.environ.get("SESSION_TTL_HOURS") or "8").strip() or 
 MAX_LOGIN_FAILS = int((os.environ.get("MAX_LOGIN_FAILS") or "5").strip() or 5)
 LOCK_MINUTES = int((os.environ.get("LOGIN_LOCK_MINUTES") or "10").strip() or 10)
 
-ROLES = ("admin", "operator", "viewer")
+#: 角色定义。owner = 平台开发者，权限最高（给维护平台本身的账号用）。
+#: 权限是包含关系：owner ⊃ admin ⊃ operator ⊃ viewer。
+ROLES = ("owner", "admin", "operator", "viewer")
 #: 允许发起测试的角色
-CAN_RUN = ("admin", "operator")
+CAN_RUN = ("owner", "admin", "operator")
 #: 允许改配置/管用户的角色
-CAN_ADMIN = ("admin",)
+CAN_ADMIN = ("owner", "admin")
 
 #: scrypt 参数（约 50~100ms/次，内网够用且不拖慢登录）
 _SCRYPT_N, _SCRYPT_R, _SCRYPT_P, _SCRYPT_LEN = 16384, 8, 1, 32
@@ -129,7 +132,7 @@ def create_user(username: str, password: str, role: str = "operator") -> Dict[st
     if not username:
         raise AuthError("用户名不能为空")
     if not (2 <= len(username) <= 32):
-        raise AuthError("用户名长度需在 3~32 之间")
+        raise AuthError("用户名长度需在 2~32 之间")
     if role not in ROLES:
         raise AuthError(f"role 非法，可选 {ROLES}")
 

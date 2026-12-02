@@ -513,6 +513,8 @@ table.grid td.mono { font-family: var(--mono); }
 .rate-warn { color: var(--warn); }
 .rate-ok { color: var(--ok); }
 .muted { color: var(--muted); }
+/* 通用等宽：ID / 槽位 / IP 这类要纵向对齐的文本 */
+.mono { font-family: var(--mono); }
 .wrap-scroll { max-height: 460px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
 a.link { color: var(--accent); text-decoration: none; }
 a.link:hover { text-decoration: underline; }

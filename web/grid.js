@@ -779,6 +779,8 @@ async function refreshDrawer() {
 
   $("dw-status").innerHTML = badge(run.status);
   const meta = [
+    // 槽位是下发时的快照，机位后来换位置也不会变
+    run.slot_code ? `槽位 ${run.slot_code}` : "",
     run.suite,
     run.test_mode,
     run.sn ? `SN ${run.sn}` : "",
