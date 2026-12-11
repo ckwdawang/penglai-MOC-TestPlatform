@@ -1,0 +1,9 @@
+脱敏：内网网段与凭据中性化，为公开发布准备
+
+- 真实内网网段 192.168.1.x → 192.168.1.x（65 文件 / 280+ 处）
+  含 6 处代码兜底默认值，副作用是配置缺失时不再静默连到真实设备
+- 文档中明文密码 → <REDACTED>（CLAUDE.md / Multi_DUT_测试手册.md）
+- 代码兜底密码 → <REDACTED>（CHECK_POWER_OFF_MOC.py / DMESG_CHECK.py / test_demo2.py）
+- 客户指向表述中性化（README / AGENTS.md / KKtest_report.html / j43.example.yaml）
+
+未改动：tool/blacklist_check.py 的 alioem SEL 关键字（属匹配逻辑，改了用例会失效）

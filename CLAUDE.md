@@ -1,4 +1,4 @@
-# CLAUDE.md — kunlun 测试平台工程文档
+# CLAUDE.md — 蓬莱测试平台工程文档
 
 > 本文件沉淀 MOC 测试平台(`C:\蓬莱测试平台`)的架构、机制与部署知识,
 > 供在此目录打开 AI 会话时快速理解工程全貌。
@@ -20,7 +20,7 @@
 
 ## 1. 工程概述
 
-- **kunlun 平台**: 测试执行器 + FCT 用例集,从 Windows(本机)或 Linux(测试主机)通过 SSH 驱动 BMC/OS/PC 设备
+- **蓬莱平台**: 测试执行器 + FCT 用例集,从 Windows(本机)或 Linux(测试主机)通过 SSH 驱动 BMC/OS/PC 设备
 - **双版本并行**: MOC 1.5 (J43 Atom C3958) + MOC 2.0 (J44 Xeon D-1533N),通过 `--suite` 切换
 - **双链路**:
   - **KK 链路**(`run_test.py --mode kk`): 下发 Kingkong 压测框架到 DUT,轮询结果并归档;支持 MOC 1.5/2.0 版本切换
