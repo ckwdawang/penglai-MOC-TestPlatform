@@ -2,7 +2,7 @@
 # 真实 j43.yaml 含明文密码，已被 .gitignore 排除，不会提交
 
 # ============ J43 MOC 1.5 设备配置 ============
-# AliMoC02 MOC 1.5 设备: Atom C3958, CentOS 7.2, 无独立 BMC, 无 MOC 卡 IE 口
+# MOC 1.5 设备: Atom C3958, CentOS 7.2, 无独立 BMC, 无 MOC 卡 IE 口
 # 仅 OS 一台设备: 环境检查/测试只连 OS; 无 BMC 字段语义(bmc 指向 DUT 自身)
 devices:
   os:                           # DUT(MOC 设备本身, MOC1.5 唯一连接目标)

@@ -214,7 +214,7 @@ python -c "from MOC1_5_FCT import RTC_CLOCK_SET_MOC as m; print(m.run_test())"
 
 ### KK 链路
 
-Kingkong (KK) 是华为云/阿里系整机压测框架，通过 SSH 下发到 DUT 执行。
+Kingkong (KK) 是业界通用的整机压测框架，通过 SSH 下发到 DUT 执行。
 
 ```bash
 # MOC 2.0 全量测试 (kingkong_3.6.34-48)
