@@ -1,4 +1,4 @@
-# 🚀 kunlun 测试平台
+# 🚀 蓬莱测试平台
 
 服务器/存储 FCT 测试自动化平台：测试执行器 + FCT 用例集 + DAC 铜缆验证工具，通过 SSH 驱动 BMC/OS/PC 设备做功能检查，支持压测框架（Kingkong/KK）下发与结果归档。
 
@@ -25,7 +25,7 @@
 
 ## 项目简介
 
-**kunlun** 是一套面向服务器/存储整机的 FCT（Functional Circuit Test）自动化测试平台。平台提供 **双链路** 架构，既能执行细粒度的单功能用例（FCT），也能下发整机压测框架（Kingkong/KK），并通过 SSH 长连接会话管理实现对 BMC/OS/PC 多设备的统一驱动。
+**蓬莱** 是一套面向服务器/存储整机的 FCT（Functional Circuit Test）自动化测试平台。平台提供 **双链路** 架构，既能执行细粒度的单功能用例（FCT），也能下发整机压测框架（Kingkong/KK），并通过 SSH 长连接会话管理实现对 BMC/OS/PC 多设备的统一驱动。
 
 ### 支持的测试对象
 
@@ -58,7 +58,7 @@
 ## 目录结构
 
 ```
-kunlun/  (本机路径 C:\蓬莱测试平台)
+蓬莱/  (本机路径 C:\蓬莱测试平台)
 ├── run_test.py              # 🚀 主入口: 菜单 / --mode kk|fct|both|deploy|permfix / --suite / --dry-run
 ├── TestRunner.py            # 🔧 FCT 执行器: 解析 test_plan, 分组执行(串/并行), 生成报告
 ├── build_pkg.py             # 📦 pyc 封装脚本(含打包后冒烟测试)
@@ -126,7 +126,6 @@ kunlun/  (本机路径 C:\蓬莱测试平台)
 └── README.md                # 📖 本文件
 ```
 
-> **旧版归档说明**：`dac_verify.py`、`fix_j43_env.py`、`MOC资料文档/`、`KK_TEST_SET.md`、`KK_V2.0_update.md`、`KKtest修复.md`、`MOC1.5_KKTest修复.md`、`PACKAGE_DEPLOY_SPEC.md`、`PACKAGE_STRATEGY_GENERIC.md`、`DAC_Test_Report.md` 等仅存在于旧版目录 `D:\kunlun`，**本工作区未包含**。
 
 ---
 
@@ -144,8 +143,8 @@ kunlun/  (本机路径 C:\蓬莱测试平台)
 
 ```bash
 # 1. 克隆项目
-git clone <repo_url> kunlun
-cd kunlun
+git clone <repo_url> 蓬莱测试平台
+cd 蓬莱测试平台
 
 # 2. 安装依赖 (Windows 开发机)
 pip install -r requirements.txt
@@ -284,7 +283,7 @@ python build_pkg.py --src C:\蓬莱测试平台 --out dist\kunlun_linux.zip --no
 
 # 部署到测试主机
 # 1. 上传 kunlun_linux.zip 到目标机
-# 2. 解压到 ~/kunlun
+# 2. 解压到 ~/penglai
 # 3. 运行: $HOME/miniconda3/bin/python run_test.pyc
 ```
 
