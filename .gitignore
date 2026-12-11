@@ -50,6 +50,9 @@ Thumbs.db
 
 # ========== 本地备份与工具目录（勿提交） ==========
 .git_backup_*/
+# .git 的 pre-scrub 备份：曾误提交过 406 个文件，占仓库 68%，已从索引移除。
+# 它内部是一个完整的 .git 目录，绝不能进版本库，也不能进打包产物。
+.git_pre_scrub_backup/
 .doc_backup_*/
 .workbuddy/
 

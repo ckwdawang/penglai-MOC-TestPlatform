@@ -25,7 +25,13 @@ import time
 import zipfile
 from pathlib import Path
 
-EXCLUDE_DIRS = {'.venv', '.git', '.idea', '__pycache__', 'dist', 'logs', 'runs', '.pytest_cache'}
+EXCLUDE_DIRS = {'.venv', '.git', '.idea', '__pycache__', 'dist', 'logs', 'runs',
+                '.pytest_cache',
+                # .git 的 pre-scrub 备份：里面是一整个 .git 目录（406 个文件），
+                # 之前没排除，导致每次打包都把这坨备份塞进 zip
+                '.git_pre_scrub_backup',
+                # 文档备份目录（.doc_backup_<日期>），按前缀匹配，以后新增的也能覆盖
+                '.doc_backup_'}
 # replay_pid*.log 为 py-spy/调试过程残留日志,不入包
 EXCLUDE_FILES = {'build_pkg.py', 'replay_*.log'}
 
