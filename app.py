@@ -193,8 +193,10 @@ def health() -> Dict[str, Any]:
 
 
 @app.get("/api/tests")
-def api_list_tests() -> Dict[str, Any]:
-    """列出已注册测试项。"""
+def api_list_tests(request: Request) -> Dict[str, Any]:
+    """列出已注册测试项（配置信息，viewer 不可见）。"""
+    if not auth.can_view_config(_current_user(request)):
+        raise _err(403, "FORBIDDEN", "操作员只能查看测试进度，不能查看测试配置")
     items = list_tests()
     return {"total": len(items), "tests": items}
 
@@ -396,15 +398,20 @@ def api_me(request: Request) -> Dict[str, Any]:
 
 
 @app.get("/api/suites")
-def api_suites() -> Dict[str, Any]:
-    """可选 suite 列表（排除临时 suite）。"""
+def api_suites(request: Request) -> Dict[str, Any]:
+    """可选 suite 列表（排除临时 suite）。属于配置信息，viewer 不可见。"""
+    if not auth.can_view_config(_current_user(request)):
+        raise _err(403, "FORBIDDEN", "操作员只能查看测试进度，不能查看测试配置")
     items = planner.list_suites()
     return {"total": len(items), "suites": items}
 
 
 @app.get("/api/plan")
-def api_plan(suite: str = Query(..., description="suite 名，如 v2.0")) -> Dict[str, Any]:
-    """该 suite 的 testplan 测试项清单（供勾选）。"""
+def api_plan(request: Request,
+             suite: str = Query(..., description="suite 名，如 v2.0")) -> Dict[str, Any]:
+    """该 suite 的 testplan 测试项清单（供勾选）。属于配置信息，viewer 不可见。"""
+    if not auth.can_view_config(_current_user(request)):
+        raise _err(403, "FORBIDDEN", "操作员只能查看测试进度，不能查看测试配置")
     try:
         items = planner.list_plan_options(suite)
     except planner.PlanError as exc:
@@ -417,9 +424,20 @@ def api_plan(suite: str = Query(..., description="suite 名，如 v2.0")) -> Dic
     }
 
 
+#: viewer（操作员）只能看机位状态，看不到地址/凭据/备注等配置细节。
+#: 字段白名单而不是黑名单：以后新增字段默认不外露，漏改的代价从"泄露"变成"少显示"。
+VIEWER_DUT_FIELDS = ("dut_id", "name", "suite", "slot_code", "enabled",
+                     "busy", "active_run", "active_status", "retired")
+
+
 @app.get("/api/duts")
-def api_duts(include_retired: bool = Query(False, description="是否包含已退役机位")) -> Dict[str, Any]:
-    """机位列表 + 当前占用情况。密码字段绝不返回。"""
+def api_duts(request: Request,
+             include_retired: bool = Query(False, description="是否包含已退役机位")
+             ) -> Dict[str, Any]:
+    """机位列表 + 当前占用情况。密码字段绝不返回。
+
+    viewer 拿到的是精简版（只有状态），operator 及以上才是完整配置。
+    """
     items = profiles.list_profiles(include_retired=include_retired)
     for item in items:
         if item.get("retired"):
@@ -431,6 +449,11 @@ def api_duts(include_retired: bool = Query(False, description="是否包含已�
         item["busy"] = bool(active)
         item["active_run"] = active["id"] if active else None
         item["active_status"] = active["status"] if active else None
+
+    if not auth.can_view_config(_current_user(request)):
+        items = [{k: it.get(k) for k in VIEWER_DUT_FIELDS} for it in items]
+        return {"total": len(items), "duts": items,
+                "rack": dut_store.get_settings(), "redacted": True}
     return {"total": len(items), "duts": items,
             "rack": dut_store.get_settings()}
 
@@ -508,10 +531,24 @@ class RackConfig(BaseModel):
     name: Optional[str] = None
 
 
+def _redact_run(user: Optional[Dict[str, Any]], run: Dict[str, Any]) -> Dict[str, Any]:
+    """viewer（操作员）只该看到"跑到哪了"，不该看到机台地址等配置细节。
+
+    用白名单剔除而不是新建视图：runs 的字段会随功能增加，白名单一旦漏项，
+    代价是"少显示一个字段"（能查到、能补），不会变成"泄露一个配置"。
+    """
+    if auth.can_view_config(user) or not run:
+        return run
+    run.pop("os_ip", None)
+    return run
+
+
 def _require_admin(request: Request) -> Dict[str, Any]:
     user = _current_user(request)
     if not auth.can_admin(user):
-        raise _err(403, "FORBIDDEN", "需要管理员权限（admin）才能修改机位配置")
+        raise _err(403, "FORBIDDEN",
+                   "需要管理员（admin）或开发者（owner）权限才能修改配置；"
+                   "工程师可查看但不能修改")
     return user or {}
 
 
@@ -524,6 +561,9 @@ def api_create_dut(body: DutCreate, request: Request) -> Dict[str, Any]:
             operator=user.get("username") or "")
     except profiles.ProfileError as exc:
         raise _err(400, "INVALID_DUT", str(exc))
+    auth.audit("dut.create", actor=user.get("username") or "",
+               actor_role=user.get("role") or "", target=body.dut_id,
+               detail=f"slot={item.get('slot_code') or '-'}", ip=_client_ip(request))
     return {"dut": item}
 
 
@@ -571,8 +611,13 @@ def api_bulk_create_duts(body: DutBulkCreate, request: Request) -> Dict[str, Any
 def api_import_duts(request: Request, overwrite: bool = Query(False)) -> Dict[str, Any]:
     """把 config/dut_profiles/*.yaml 导入数据库（迁移 / 拷机用）。"""
     user = _require_admin(request)
-    return profiles.import_from_yaml(operator=user.get("username") or "",
-                                     overwrite=overwrite)
+    res = profiles.import_from_yaml(operator=user.get("username") or "",
+                                    overwrite=overwrite)
+    auth.audit("dut.import", actor=user.get("username") or "",
+               actor_role=user.get("role") or "", target="yaml",
+               detail=f"created={res.get('created')} overwrite={overwrite}",
+               ip=_client_ip(request))
+    return res
 
 
 @app.get("/api/duts/export")
@@ -613,6 +658,9 @@ def api_update_dut(dut_id: str, body: DutUpdate, request: Request) -> Dict[str, 
                                        operator=user.get("username") or "")
     except profiles.ProfileError as exc:
         raise _err(400, "INVALID_DUT", str(exc))
+    auth.audit("dut.update", actor=user.get("username") or "",
+               actor_role=user.get("role") or "", target=dut_id,
+               detail=",".join(sorted(payload)), ip=_client_ip(request))
     return {"dut": item}
 
 
@@ -625,6 +673,9 @@ def api_restore_dut(dut_id: str, request: Request) -> Dict[str, Any]:
         raise _err(400, "INVALID_DUT", str(exc))
     if not ok:
         raise _err(404, "DUT_NOT_FOUND", f"没有可恢复的退役机位: {dut_id}")
+    auth.audit("dut.restore", actor=user.get("username") or "",
+               actor_role=user.get("role") or "", target=dut_id,
+               detail="", ip=_client_ip(request))
     return {"dut": profiles.public_profile(dut_id)}
 
 
@@ -653,6 +704,9 @@ def api_delete_dut(dut_id: str, request: Request,
         raise _err(400, "INVALID_DUT", str(exc))
     if not ok:
         raise _err(404, "DUT_NOT_FOUND", f"机位不存在: {dut_id}")
+    auth.audit("dut.delete" if hard else "dut.retire",
+               actor=user.get("username") or "", actor_role=user.get("role") or "",
+               target=dut_id, detail="hard" if hard else "soft", ip=_client_ip(request))
     return {"ok": True, "dut_id": dut_id, "hard": hard}
 
 
@@ -673,8 +727,174 @@ def api_rack() -> Dict[str, Any]:
 
 @app.put("/api/rack")
 def api_save_rack(body: RackConfig, request: Request) -> Dict[str, Any]:
-    _require_admin(request)
-    return dut_store.save_settings(rows=body.rows, cols=body.cols, name=body.name)
+    user = _require_admin(request)
+    cfg = dut_store.save_settings(rows=body.rows, cols=body.cols, name=body.name)
+    auth.audit("rack.save", actor=user.get("username") or "",
+               actor_role=user.get("role") or "",
+               target=cfg.get("name") or "",
+               detail=f"{cfg.get('rows')}x{cfg.get('cols')}",
+               ip=_client_ip(request))
+    return cfg
+
+
+# ==================== 账号管理（网页建号） ====================
+#
+# 账号创建的正规入口就是这里，CLI 降级为救急通道（需本机 token）。
+# 管理半径：owner 可管 admin/operator/viewer；admin 只能管 operator/viewer；
+# owner 角色本身**永不被 Web 管理**（否则 admin 可以给自己提权，分级失效）。
+
+
+class UserCreate(BaseModel):
+    username: str = Field(..., description="登录名，2~32 位")
+    password: str = Field(..., description="初始密码，首次登录建议立即修改")
+    role: str = Field(default="operator", description="admin / operator / viewer")
+
+
+class UserPatch(BaseModel):
+    """改角色或启停。**只传要改的字段**，未传的不动。"""
+
+    role: Optional[str] = None
+    enabled: Optional[bool] = None
+
+
+class UserPassword(BaseModel):
+    password: str = Field(..., description="新密码")
+
+
+def _client_ip(request: Request) -> str:
+    return (request.client.host if request.client else "") or ""
+
+
+def _require_user_admin(request: Request) -> Dict[str, Any]:
+    """能进账号管理页：owner / admin。"""
+    user = _current_user(request)
+    if not auth.can_admin(user):
+        raise _err(403, "FORBIDDEN", "需要管理员或开发者权限")
+    return user or {}
+
+
+@app.get("/api/users")
+def api_users(request: Request) -> Dict[str, Any]:
+    """账号列表。永不返回 pwd_hash / pwd_salt（auth 层已剔除）。"""
+    user = _require_user_admin(request)
+    items = auth.list_users()
+    allowed = auth.manageable_roles(user)
+    for it in items:
+        # 自己不能改自己；owner 行对 admin 显示为"不可管理"
+        it["manageable"] = bool(auth.can_manage(user, it.get("role") or "",
+                                                target_name=it.get("username") or ""))
+        it["is_self"] = (it.get("username") == user.get("username"))
+    return {"total": len(items), "users": items,
+            "manageable_roles": list(allowed)}
+
+
+@app.post("/api/users", status_code=201)
+def api_create_user(body: UserCreate, request: Request) -> Dict[str, Any]:
+    user = _require_user_admin(request)
+    role = (body.role or "operator").strip()
+    if role == "owner":
+        raise _err(403, "FORBIDDEN",
+                   "owner（开发者）只能在服务器本机用 CLI 创建，网页不可建")
+    if role not in auth.manageable_roles(user):
+        raise _err(403, "FORBIDDEN",
+                   f"你的角色只能创建 {list(auth.manageable_roles(user))}，不能创建 {role}")
+    if not auth.can_create_admin(user) and role == "admin":
+        raise _err(403, "FORBIDDEN", "只有开发者可以创建管理员")
+    try:
+        item = auth.create_user(body.username, body.password, role)
+    except auth.AuthError as exc:
+        raise _err(400, "INVALID_USER", str(exc))
+    auth.audit("user.create", actor=user.get("username") or "",
+               actor_role=user.get("role") or "", target=item["username"],
+               detail=f"role={role}", ip=_client_ip(request))
+    return {"user": item}
+
+
+@app.put("/api/users/{username}")
+def api_update_user(username: str, body: UserPatch, request: Request) -> Dict[str, Any]:
+    user = _require_user_admin(request)
+    target = auth.get_user_by_name(username)
+    if not target:
+        raise _err(404, "USER_NOT_FOUND", f"账号不存在: {username}")
+    payload = body.model_dump(exclude_unset=True)
+    if not payload:
+        raise _err(400, "EMPTY_PATCH", "没有要修改的字段")
+    if "role" in payload and payload["role"] not in auth.ROLES:
+        raise _err(400, "INVALID_ROLE", f"role 非法，可选 {auth.ROLES}")
+    if not auth.can_manage(user, target.get("role") or "",
+                           new_role=payload.get("role"),
+                           target_name=target.get("username") or ""):
+        raise _err(403, "FORBIDDEN",
+                   "不能管理该账号（可能是自己、同级、上级，或 owner）")
+
+    changes = []
+    if payload.get("role") and payload["role"] != target.get("role"):
+        auth.set_role(username, payload["role"])
+        changes.append(f"role: {target.get('role')} -> {payload['role']}")
+    if "enabled" in payload and bool(payload["enabled"]) != bool(target.get("enabled")):
+        auth.set_enabled(username, bool(payload["enabled"]))
+        changes.append(f"enabled: {target.get('enabled')} -> {bool(payload['enabled'])}")
+    if changes:
+        auth.audit("user.update", actor=user.get("username") or "",
+                   actor_role=user.get("role") or "", target=username,
+                   detail="; ".join(changes), ip=_client_ip(request))
+    return {"user": auth.get_user_by_name(username)}
+
+
+@app.post("/api/users/{username}/password")
+def api_reset_user_password(username: str, body: UserPassword,
+                            request: Request) -> Dict[str, Any]:
+    """重置密码（会踢掉该账号所有会话）。改**自己的**密码走另一条路，
+    这里必须带原密码校验，见 api_change_my_password。
+    """
+    user = _require_user_admin(request)
+    target = auth.get_user_by_name(username)
+    if not target:
+        raise _err(404, "USER_NOT_FOUND", f"账号不存在: {username}")
+    if not auth.can_manage(user, target.get("role") or "",
+                           target_name=target.get("username") or ""):
+        raise _err(403, "FORBIDDEN", "不能重置该账号的密码（自己改密码请在右上角操作）")
+    if len(body.password or "") < 6:
+        raise _err(400, "WEAK_PASSWORD", "密码至少 6 位")
+    ok = auth.set_password(username, body.password)
+    if not ok:
+        raise _err(404, "USER_NOT_FOUND", f"账号不存在: {username}")
+    auth.audit("user.reset_password", actor=user.get("username") or "",
+               actor_role=user.get("role") or "", target=username,
+               detail="by admin", ip=_client_ip(request))
+    return {"ok": True, "username": username}
+
+
+class MyPassword(BaseModel):
+    old_password: str
+    new_password: str
+
+
+@app.post("/api/auth/password")
+def api_change_my_password(body: MyPassword, request: Request) -> Dict[str, Any]:
+    """改自己的密码：必须验原密码，改完踢掉其它设备上的会话。"""
+    user = _current_user(request) or {}
+    try:
+        auth.authenticate(user.get("username") or "", body.old_password or "")
+    except auth.AuthError:
+        raise _err(400, "BAD_OLD_PASSWORD", "原密码不正确")
+    if len(body.new_password or "") < 6:
+        raise _err(400, "WEAK_PASSWORD", "密码至少 6 位")
+    auth.set_password(user.get("username") or "", body.new_password)
+    auth.audit("user.change_own_password", actor=user.get("username") or "",
+               actor_role=user.get("role") or "", target=user.get("username") or "",
+               detail="self", ip=_client_ip(request))
+    return {"ok": True, "relogin_required": True}
+
+
+@app.get("/api/audit")
+def api_audit(request: Request, limit: int = Query(default=100, ge=1, le=500),
+              target: str = Query(default=""), actor: str = Query(default="")
+              ) -> Dict[str, Any]:
+    """操作审计（最近 N 条）。账号与配置变更都落在这里。"""
+    _require_user_admin(request)
+    items = auth.list_audit(limit=limit, target=target, actor=actor)
+    return {"total": len(items), "items": items}
 
 
 @app.post("/api/runs", status_code=201)
@@ -917,6 +1137,7 @@ def _current_case(run_id: str) -> str:
 
 @app.get("/api/runs")
 def api_list_runs(
+    request: Request,
     dut_id: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
     limit: int = Query(default=20, ge=1, le=200),
@@ -936,6 +1157,7 @@ def api_list_runs(
         # 只有正在跑的才需要"当前用例"，历史轮次读了也是空的，白费 IO
         if it.get("status") == runs.RunStatus.RUNNING:
             it["current_test"] = _current_case(it["id"])
+        _redact_run(_current_user(request), it)
     return {
         "total": runs.count_runs(dut_id=dut_id, status=status),
         "limit": limit, "offset": offset, "runs": items,
@@ -943,7 +1165,7 @@ def api_list_runs(
 
 
 @app.get("/api/runs/{run_id}")
-def api_get_run(run_id: str) -> Dict[str, Any]:
+def api_get_run(run_id: str, request: Request) -> Dict[str, Any]:
     run = runs.get_run_with_stages(run_id)
     if run is None:
         raise _err(404, "RUN_NOT_FOUND", f"run 不存在: {run_id}")
@@ -953,7 +1175,7 @@ def api_get_run(run_id: str) -> Dict[str, Any]:
         run["current_test"] = _current_case(run_id)
     run["reports"] = _report_files(run.get("report_dir") or "")
     run["in_flight"] = run_manager.is_active(run_id)
-    return run
+    return _redact_run(_current_user(request), run)
 
 
 @app.post("/api/runs/{run_id}/stop")

@@ -798,6 +798,9 @@ async function refreshDrawer() {
   $("dw-error").textContent = run.error_msg || "";
 
   const active = run.status === "running" || run.status === "pending";
+  // 操作员没有停止权限：按钮直接不给，避免"点了报 403"这种无意义交互
+  const canRun = can("run", window.CUR_ROLE);
+  $("dw-stop").style.display = canRun ? "" : "none";
   $("dw-stop").disabled = !active;
   const hasReport = !!(run.report_dir && (run.reports || []).length);
   $("dw-report").style.display = hasReport ? "" : "none";
@@ -805,7 +808,7 @@ async function refreshDrawer() {
   // 中断的 KK 轮次可续跑（DUT 上的 kk.py 可能还在跑）
   const stageNames = run.stages || [];
   const canResume = run.status === "interrupted" && stageNames.includes("kk");
-  $("dw-resume").style.display = canResume ? "" : "none";
+  $("dw-resume").style.display = (canResume && can("run", window.CUR_ROLE)) ? "" : "none";
 
   // 阶段选择：优先正在跑的；否则取最后一个
   const running = stages.find((s) => s.status === "running");
@@ -941,9 +944,20 @@ async function init() {
   } catch (e) {
     $("env-info").textContent = "服务未就绪";
   }
-  await loadWho();
+  const me = await loadWho();
+  const role = (me && me.role) || "";
 
-  await loadSuites();
+  // 操作员（viewer）：看板只用来"看进度和机台状态"，提交/扫码这些都是写操作。
+  // 前端收起来 + 后端 403 双保险。
+  if (!can("run", role)) {
+    document.body.classList.add("viewer-only-board");
+    const submitBtn = $("btn-submit");
+    if (submitBtn) submitBtn.closest(".toolbar").style.display = "none";
+    const scan = document.querySelector(".scanbar");
+    if (scan) scan.style.display = "none";
+  } else {
+    await loadSuites();
+  }
   loadPerRow();          // 先读出单排个数，首屏就按 R/S 排布
   bindPerRow();
   await refresh();

@@ -31,6 +31,8 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from db import get_conn, now_str
+# DB_PATH 直接取库里解析后的路径，保证 token 文件跟着库走（换 DB_PATH 时不会串）
+from db import DB_PATH as _DB_PATH
 
 SESSION_COOKIE = "moc_sid"
 #: 会话默认有效期（小时）
@@ -39,13 +41,31 @@ SESSION_TTL_HOURS = int((os.environ.get("SESSION_TTL_HOURS") or "8").strip() or 
 MAX_LOGIN_FAILS = int((os.environ.get("MAX_LOGIN_FAILS") or "5").strip() or 5)
 LOCK_MINUTES = int((os.environ.get("LOGIN_LOCK_MINUTES") or "10").strip() or 10)
 
-#: 角色定义。owner = 平台开发者，权限最高（给维护平台本身的账号用）。
-#: 权限是包含关系：owner ⊃ admin ⊃ operator ⊃ viewer。
+#: 角色定义。权限是包含关系：owner ⊃ admin ⊃ operator ⊃ viewer。
+#:
+#:   owner    平台开发者  —— 全部权限，只能从服务器 CLI 创建
+#:   admin    现场运维    —— 管理下级账号、改配置、跑测试
+#:   operator 工程师      —— 能跑测试、能看配置，但配置**只读**（后端拒绝写）
+#:   viewer   操作员      —— 只看阶段/进度/机台状态与日志报告
+#:
+#: 注意：viewer 这个值**不改名**（库里已有账号），只在界面上显示为「操作员」。
+#: 角色值一旦改，历史 runs.operator、审计记录、外部脚本都会对不上。
 ROLES = ("owner", "admin", "operator", "viewer")
-#: 允许发起测试的角色
+#: 允许发起测试 / 停止 / 续跑的角色
 CAN_RUN = ("owner", "admin", "operator")
-#: 允许改配置/管用户的角色
+#: 允许改配置（机位/机架/阶段）、管账号、导密钥的角色（= 历史 CAN_ADMIN）
 CAN_ADMIN = ("owner", "admin")
+#: 允许**读**配置详情的角色（工程师能看，但改不了）
+CAN_VIEW_CONFIG = ("owner", "admin", "operator")
+#: 允许建/改 admin 级账号的角色（只有开发者，防止 admin 自我提权）
+CAN_CREATE_ADMIN = ("owner",)
+#: 每个角色能创建/管理的最高角色（管理半径：只能管比自己低的或同级的下级）
+MANAGEABLE = {
+    "owner": ("admin", "operator", "viewer"),
+    "admin": ("operator", "viewer"),
+    "operator": (),
+    "viewer": (),
+}
 
 #: scrypt 参数（约 50~100ms/次，内网够用且不拖慢登录）
 _SCRYPT_N, _SCRYPT_R, _SCRYPT_P, _SCRYPT_LEN = 16384, 8, 1, 32
@@ -74,6 +94,21 @@ CREATE TABLE IF NOT EXISTS sessions (
 )
 """
 
+#: 账号与配置变更审计。谁、对谁、做了什么、什么时候、从哪来。
+#: 只追加不修改——审计表能改就等于没有审计。
+CREATE_AUDIT = """
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts         TEXT NOT NULL,
+    actor      TEXT NOT NULL,
+    actor_role TEXT,
+    action     TEXT NOT NULL,
+    target     TEXT,
+    detail     TEXT,
+    ip         TEXT
+)
+"""
+
 INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)",
     "CREATE INDEX IF NOT EXISTS idx_sessions_exp  ON sessions(expires_at)",
@@ -94,8 +129,51 @@ def init_auth_db() -> None:
     with get_conn(write=True) as conn:
         conn.execute(CREATE_USERS)
         conn.execute(CREATE_SESSIONS)
+        conn.execute(CREATE_AUDIT)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_log(actor)")
         for sql in INDEX_SQL:
             conn.execute(sql)
+
+
+# ============================ 审计 ============================
+
+def audit(action: str, actor: str = "", actor_role: str = "",
+          target: str = "", detail: str = "", ip: str = "") -> None:
+    """写一条审计。**绝不因审计失败影响主流程**——审计是旁路，不是关键路径。
+
+    曾经考虑过"审计写不进去就拒绝操作"，但那等于把一个日志表变成可用性单点：
+    表锁一下，全平台不能建号。这里选择丢审计不丢功能，失败只打印告警。
+    """
+    try:
+        with get_conn(write=True) as conn:
+            conn.execute(
+                "INSERT INTO audit_log (ts, actor, actor_role, action, target, detail, ip)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (now_str(), actor or "-", actor_role or "", action,
+                 target or "", (detail or "")[:500], (ip or "")[:64]),
+            )
+    except Exception as exc:      # noqa: BLE001 — 审计失败不能挡住业务
+        print(f"[auth] 审计写入失败（已忽略）: {type(exc).__name__}: {exc}")
+
+
+def list_audit(limit: int = 100, target: str = "",
+               actor: str = "") -> List[Dict[str, Any]]:
+    sql = "SELECT * FROM audit_log"
+    cond, args = [], []
+    if target:
+        cond.append("target = ?")
+        args.append(target)
+    if actor:
+        cond.append("actor = ?")
+        args.append(actor)
+    if cond:
+        sql += " WHERE " + " AND ".join(cond)
+    sql += " ORDER BY id DESC LIMIT ?"
+    args.append(max(1, min(int(limit or 100), 500)))
+    with get_conn() as conn:
+        rows = conn.execute(sql, args).fetchall()
+    return [dict(r) for r in rows]
 
 
 # ============================ 密码 ============================
@@ -187,6 +265,23 @@ def set_enabled(username: str, enabled: bool) -> bool:
         cur = conn.execute("UPDATE users SET enabled = ? WHERE username = ?",
                            (1 if enabled else 0, username))
         if cur.rowcount and not enabled:
+            conn.execute("DELETE FROM sessions WHERE user_id ="
+                         " (SELECT id FROM users WHERE username = ?)", (username,))
+        return bool(cur.rowcount)
+
+
+def set_role(username: str, role: str) -> bool:
+    """改角色。改完**踢掉该账号所有会话** —— 权限变了还留着旧会话，
+    等于降级要等 8 小时才生效（他手里的 Cookie 仍是旧角色的权限快照？不是，
+    角色是每次请求实时查库的，所以不踢也不会越权；但前端缓存的 role 会显示旧的，
+    表现为"页面还是管理员按钮、点了却 403"，很难解释，所以直接踢下线）。
+    """
+    if role not in ROLES:
+        raise AuthError(f"role 非法，可选 {ROLES}")
+    with get_conn(write=True) as conn:
+        cur = conn.execute("UPDATE users SET role = ? WHERE username = ?",
+                           (role, username))
+        if cur.rowcount:
             conn.execute("DELETE FROM sessions WHERE user_id ="
                          " (SELECT id FROM users WHERE username = ?)", (username,))
         return bool(cur.rowcount)
@@ -331,40 +426,171 @@ def bootstrap_admin() -> Optional[str]:
     print(f"[auth] 已创建初始管理员账号: {name}")
     if generated:
         print(f"[auth] 随机密码（只显示这一次，请立即修改）: {generated}")
-        print("[auth] 重置方式: py -3.9 auth.py reset-password --name admin")
+        print("[auth] 重置方式: py -3.9 auth.py init-cli-token 取 token 后")
+        print("[auth]            py -3.9 auth.py reset-password --name admin --token <token>")
     print("=" * 66)
     return generated
 
 
 def can_run(user: Optional[Dict[str, Any]]) -> bool:
+    """能发起/停止测试：owner / admin / operator（工程师）。"""
     return bool(user) and user.get("role") in CAN_RUN
 
 
 def can_admin(user: Optional[Dict[str, Any]]) -> bool:
+    """能改配置：owner / admin。operator 只是能看，改一律拒绝。"""
     return bool(user) and user.get("role") in CAN_ADMIN
 
 
+def can_view_config(user: Optional[Dict[str, Any]]) -> bool:
+    """能看配置详情（含 IP 等）。viewer 只能看机台状态，不给配置。"""
+    return bool(user) and user.get("role") in CAN_VIEW_CONFIG
+
+
+def can_create_admin(user: Optional[Dict[str, Any]]) -> bool:
+    """能创建/改动 admin 级账号。只有 owner —— 否则 admin 可以给自己提权。"""
+    return bool(user) and user.get("role") in CAN_CREATE_ADMIN
+
+
+def manageable_roles(user: Optional[Dict[str, Any]]) -> Tuple[str, ...]:
+    """该用户能管理的角色集合（不含 owner，owner 永远只能 CLI 创建）。"""
+    if not user:
+        return ()
+    return MANAGEABLE.get(user.get("role") or "", ())
+
+
+def can_manage(user: Optional[Dict[str, Any]], target_role: str,
+               new_role: Optional[str] = None, target_name: str = "") -> bool:
+    """能否管理目标账号。
+
+    规则（都写成显式判断，不靠"看起来对"）：
+    1. 不能操作自己 —— 否则 admin 可把自己降级后锁死全站，或越权改自己角色
+    2. 目标角色必须在自己的管理半径内（admin 管不了 admin）
+    3. 若改角色，**新角色**也必须在管理半径内（admin 不能把人升成 admin）
+    4. owner 角色永不被 Web 管理（只能 CLI）
+    """
+    if not user:
+        return False
+    if target_name and target_name == user.get("username"):
+        return False
+    if target_role == "owner" or (new_role and new_role == "owner"):
+        return False
+    allowed = manageable_roles(user)
+    if target_role not in allowed:
+        return False
+    if new_role and new_role not in allowed:
+        return False
+    return True
+
+
+# ============================ CLI 本地建号令牌 ============================
+#
+# 账号创建的正规入口是网页（/web/users.html）。CLI 只作为**断网/救急**通道，
+# 因此要求 Owner 在本机先初始化一枚 token，之后每次写操作都要带上它。
+#
+# 这类"本机凭据"防的不是远程攻击者（能登服务器就已经是 root 级权限了），
+# 防的是"在产线机器上顺手敲一条 create-user 就把人加成了 admin"。
+# 所以 token 不写进命令行历史（支持环境变量），文件权限 0600，且不进版本库。
+
+CLI_TOKEN_ENV = "MOC_CLI_TOKEN"
+#: token 文件与库同目录 —— 换 DB_PATH 时 token 也跟着换，不会串到另一个库里
+CLI_TOKEN_FILE = _DB_PATH.parent / ".cli_token"
+
+
+def cli_token_file() -> str:
+    return str(CLI_TOKEN_FILE)
+
+
+def read_cli_token() -> Optional[str]:
+    try:
+        if not CLI_TOKEN_FILE.exists():
+            return None
+        txt = CLI_TOKEN_FILE.read_text(encoding="utf-8").strip()
+        return txt or None
+    except Exception:
+        return None
+
+
+def init_cli_token(force: bool = False) -> Tuple[str, bool]:
+    """生成 CLI token。返回 (token, 是否新生成)。
+
+    已存在且不是 force 时**原样返回旧值**——不重写。否则运维执行一次
+    init 就会把现场正在用的 token 废掉，人会以为"命令敲错了"。
+    """
+    old = read_cli_token()
+    if old and not force:
+        return old, False
+    token = secrets.token_urlsafe(24)
+    CLI_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CLI_TOKEN_FILE.write_text(token + "\n", encoding="utf-8")
+    try:
+        os.chmod(CLI_TOKEN_FILE, 0o600)      # POSIX 生效；Windows 上是空操作
+    except Exception:
+        pass
+    return token, True
+
+
+def check_cli_token(token: str) -> Tuple[bool, str]:
+    """校验 CLI token。返回 (是否通过, 原因)。"""
+    real = read_cli_token()
+    if real is None:
+        # 首次引导：库里还没有任何 owner，允许建第一个账号（与 bootstrap_admin 同性质）
+        with get_conn() as conn:
+            row = conn.execute(
+                "SELECT COUNT(1) AS c FROM users WHERE role = 'owner'").fetchone()
+        if not row or int(row["c"]) == 0:
+            return True, "首次引导（尚无 owner 账号）"
+        return False, ("本机未初始化 CLI token，请先执行："
+                       "py -3.9 auth.py init-cli-token")
+    given = (token or "").strip()
+    if not given:
+        return False, f"需要 --token 或环境变量 {CLI_TOKEN_ENV}"
+    if not hmac.compare_digest(given, real):
+        return False, "CLI token 不正确"
+    return True, "ok"
+
+
 # ============================ CLI ============================
+
+#: 需要 token 的子命令（list / init-cli-token 是只读或生成动作，不需要）
+CLI_WRITE_CMDS = ("create-user", "reset-password", "disable", "enable")
+
+ROLE_LABEL = {
+    "owner": "开发者",
+    "admin": "现场运维",
+    "operator": "工程师",
+    "viewer": "操作员",
+}
+
 
 def _cli() -> int:
     import argparse
     import getpass
 
     init_auth_db()
-    ap = argparse.ArgumentParser(description="MOC 测试平台账号管理")
+    ap = argparse.ArgumentParser(
+        description="蓬莱测试平台账号管理（CLI 仅作救急通道，日常请用网页）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("list", help="列出账号")
+    sub.add_parser("list", help="列出账号（只读，不需要 token）")
+    sub.add_parser("init-cli-token", help="初始化本机 CLI token（已存在则不覆盖）")
+    sub.add_parser("reset-cli-token", help="重置本机 CLI token（旧 token 立即失效）")
+    p = sub.add_parser("audit", help="查看最近操作审计")
+    p.add_argument("--limit", type=int, default=30)
+
     p = sub.add_parser("create-user", help="新建账号")
     p.add_argument("--name", required=True)
     p.add_argument("--role", default="operator", choices=ROLES)
     p.add_argument("--password", help="不填则交互输入")
+    p.add_argument("--token", help=f"CLI token（也可用环境变量 {CLI_TOKEN_ENV}）")
     p = sub.add_parser("reset-password", help="重置密码")
     p.add_argument("--name", required=True)
     p.add_argument("--password")
+    p.add_argument("--token")
     for c in ("disable", "enable"):
         p = sub.add_parser(c, help=f"{c} 账号")
         p.add_argument("--name", required=True)
+        p.add_argument("--token")
 
     args = ap.parse_args()
 
@@ -373,26 +599,71 @@ def _cli() -> int:
         if not rows:
             print("  （暂无账号）")
             return 0
-        print(f"  {'用户名':<16}{'角色':<10}{'状态':<8}{'最近登录':<22}")
+        print(f"  {'用户名':<16}{'角色':<10}{'定位':<10}{'状态':<8}{'最近登录':<22}")
         for u in rows:
             print(f"  {u['username']:<16}{u['role']:<10}"
-                  f"{'启用' if u['enabled'] else '禁用':<8}{u.get('last_login_at') or '-':<22}")
+                  f"{ROLE_LABEL.get(u['role'], '-'):<10}"
+                  f"{'启用' if u['enabled'] else '禁用':<8}"
+                  f"{u.get('last_login_at') or '-':<22}")
         return 0
+
+    if args.cmd == "init-cli-token":
+        tok, created = init_cli_token()
+        if created:
+            print(f"  已生成 CLI token（只显示这一次，请妥善保存）:\n  {tok}")
+        else:
+            print(f"  已存在 CLI token（未覆盖）:\n  {tok}")
+        print(f"  文件: {cli_token_file()}  （已加入 .gitignore，勿提交）")
+        print(f"  用法: py -3.9 auth.py create-user --name X --token <token>")
+        return 0
+
+    if args.cmd == "reset-cli-token":
+        tok, _ = init_cli_token(force=True)
+        print(f"  已重置 CLI token（旧 token 立即失效）:\n  {tok}")
+        return 0
+
+    if args.cmd == "audit":
+        rows = list_audit(limit=args.limit)
+        if not rows:
+            print("  （暂无审计记录）")
+            return 0
+        for r in rows:
+            print(f"  {r['ts']}  {r['actor']}({r['actor_role']}) "
+                  f"{r['action']} {r.get('target') or ''} {r.get('detail') or ''}")
+        return 0
+
+    # ---- 以下都是写操作，必须先过 token ----
+    if args.cmd in CLI_WRITE_CMDS:
+        ok, why = check_cli_token(
+            getattr(args, "token", "") or os.environ.get(CLI_TOKEN_ENV, ""))
+        if not ok:
+            print(f"  拒绝执行：{why}")
+            return 2
+        if why != "ok":
+            print(f"  提示：{why}")
 
     if args.cmd == "create-user":
         pwd = args.password or getpass.getpass("密码: ")
         u = create_user(args.name, pwd, args.role)
-        print(f"  已创建: {u['username']} ({u['role']})")
+        audit("user.create", actor="cli", actor_role="local",
+              target=u["username"], detail=f"role={u['role']} via CLI", ip="local")
+        print(f"  已创建: {u['username']} ({u['role']} / {ROLE_LABEL.get(u['role'], '-')})")
         return 0
 
     if args.cmd == "reset-password":
         pwd = args.password or getpass.getpass("新密码: ")
         ok = set_password(args.name, pwd)
+        if ok:
+            audit("user.reset_password", actor="cli", actor_role="local",
+                  target=args.name, detail="via CLI", ip="local")
         print("  已重置" if ok else f"  账号不存在: {args.name}")
         return 0 if ok else 1
 
     if args.cmd in ("disable", "enable"):
         ok = set_enabled(args.name, args.cmd == "enable")
+        if ok:
+            audit(f"user.{args.cmd}", actor="cli", actor_role="local",
+                  target=args.name, detail="via CLI", ip="local")
         print(f"  已{args.cmd}" if ok else f"  账号不存在: {args.name}")
         return 0 if ok else 1
 

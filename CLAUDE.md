@@ -108,8 +108,13 @@ set MAX_CONCURRENT_RUNS=40 && py -3.9 app.py     :: 老化架整批上架，按�
 
 - 服务端 Session + HttpOnly Cookie（`moc_sid`），**不用 JWT**：SSE 的 `EventSource` 不能自定义请求头
 - 密码 `hashlib.scrypt`；失败 5 次锁 10 分钟；会话 8 小时滑动续期
-- 角色是包含关系：`owner`（平台开发者）⊃ `admin` ⊃ `operator` ⊃ `viewer`
-- 账号只能服务器 CLI 创建：`py -3.9 auth.py create-user --name X --role operator`
+- 角色是包含关系：`owner`（开发者）⊃ `admin`（现场运维）⊃ `operator`（工程师）⊃ `viewer`（操作员）
+  - 能力元组集中在 `auth.py`：`CAN_RUN` / `CAN_ADMIN` / `CAN_VIEW_CONFIG` / `CAN_CREATE_ADMIN` / `MANAGEABLE`
+  - **`operator` 能发起测试、能看配置，但配置只读**（后端 403，不是只灰按钮）
+  - **`viewer` 只看阶段/进度/机台状态/日志报告**，`/api/duts` 对它只返回状态字段
+- 账号日常在网页 `/web/users.html` 创建（owner/admin）；**`owner` 角色只能服务器 CLI 建**
+- 服务器 CLI 降级为救急通道：先 `auth.py init-cli-token`，写操作须带 `--token` 或 `MOC_CLI_TOKEN`
+- 账号与配置变更写 `audit_log`（谁、对谁、什么动作、何时、来源 IP）
 
 完整机制见 `docs/账号与登录机制.md`。
 
@@ -143,7 +148,7 @@ C:\蓬莱测试平台\
 ├── run_items.py             # 测试项级结果与统计
 ├── profiles.py / dut_store.py# 机位档案门面 / SQLite 持久层
 ├── secret.py                # 机位密码 Fernet 加密（密钥 data/.mpwy_key）
-├── auth.py                  # 账号、会话、角色
+├── auth.py                  # 账号、会话、角色能力、审计、CLI token
 ├── db.py / models.py        # SQLite 连接层 / 数据模型
 ├── executor.py / worker.py  # 旧单任务执行器（只服务 /api/tasks 旧接口）
 ├── planner.py               # suite / testplan 读取与临时 plan 生成

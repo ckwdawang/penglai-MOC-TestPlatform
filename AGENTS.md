@@ -644,7 +644,7 @@ Plan（测试方案）+ Case（用例）：用例声明 capabilities，平台按
 | **P1** | 配置模型 + 校验：`config/stations/*.yaml`、`config/plans/*.yaml` 结构落地；`station_schema.py` 做 schema/引用/冲突校验 | 示例机台通过校验；错误配置能准确报错；**运行链路完全不动** | 进行中 |
 | **P2** | 变量系统：global/station/extract/constants + `${name}` 引用 + 优先级 | `variable_store.py` 可独立校验/展示/导出；循环与未定义引用能报错 | **内核完成**（子进程接线待 P3，因 extract 需要 transport 才能执行） |
 | **P3** | Transport 抽象：ssh 收编现有 SessionManager，新增 serial（pyserial）、ftp；设备锁覆盖串口；全量前置采集执行 | `tests/selftest_p3.py` 全绿；demo 套件 D-10 PASS | **完成** |
-| **P4** | 鉴权重排 + 网页建号 + 审计：`viewer → user` 重命名、配置区只读锁定、账号管理接口 | 越权调接口 403；建号有审计 | 未开始 |
+| **P4** | 鉴权重排 + 网页建号 + 审计：角色能力元组、配置区只读锁定、账号管理接口、CLI token | 越权调接口 403；建号有审计 | **P4-A 完成**（P4-B 接线待做） |
 
 > **顺序不可调**：先有配置与变量，transport 才有地方声明；先有 transport，鉴权才知道要保护哪些资源。
 > 反过来做会把权限判断写死在"机型/字段"上，越改越乱。
@@ -663,7 +663,10 @@ Plan（测试方案）+ Case（用例）：用例声明 capabilities，平台按
 | 开发者 owner | `owner` | 不变 |
 | 现场运维 admin | `admin` | 不变 |
 | 工程师 operator | `operator` | 明确"配置只读"，后端拒绝写 |
-| 操作员 user | `viewer` | **重命名** `viewer → user`；允许看日志/报告，禁止看配置详情与发起测试 |
+| 操作员 user | `viewer` | **保留 `viewer` 这个值**（2026-12-12 决策），只在界面显示为「操作员」；允许看日志/报告，禁止看配置详情与发起测试 |
+
+> 为什么不改名：`runs.operator`、审计记录、外部脚本都按现有角色值写的，
+> 改名要迁移三处且和历史数据对不上。显示名与角色值是两件事。
 
 #### 12.6 P2 决策与交付（2026-12-12）
 
@@ -721,3 +724,81 @@ Plan（测试方案）+ Case（用例）：用例声明 capabilities，平台按
   串口独占、未开启不占锁、用例侧读取）
 - 完整 demo 套件实跑：`PASS 6 / FAIL 2 / ERROR 1 / SKIP 1 / TOTAL 10`，
   D-10 PASS（FAIL/ERROR/SKIP 是 D-2/D-4/D-3 的既定演示结果）
+
+#### 12.8 P4-A 交付：角色能力 + 网页建号 + 审计 + CLI token（2026-12-12）
+
+**角色不再散落判断，改为一组能力元组**（`auth.py`）：
+
+```python
+ROLES            = ("owner", "admin", "operator", "viewer")
+CAN_RUN          = ("owner", "admin", "operator")   # 发起/停止/续跑
+CAN_ADMIN        = ("owner", "admin")               # 改配置/管账号/导密钥
+CAN_VIEW_CONFIG  = ("owner", "admin", "operator")   # 看配置（工程师只读）
+CAN_CREATE_ADMIN = ("owner",)                       # 防止 admin 自我提权
+MANAGEABLE       = {"owner": ("admin","operator","viewer"),
+                    "admin": ("operator","viewer"),
+                    "operator": (), "viewer": ()}
+```
+
+**管理半径的四条硬规则**（`auth.can_manage`，写成显式判断）：
+
+1. 不能操作自己 —— 否则 admin 可把自己降级后锁死全站
+2. 目标角色必须在自己的半径内（admin 管不了 admin）
+3. 改角色时**新角色**也必须在半径内（admin 不能把人升成 admin）
+4. `owner` 永不被 Web 管理 —— 只能服务器 CLI 创建，否则拿到 admin 的人能给自己提权
+
+**接口守卫（后端为准，前端只做收起）**
+
+| 接口 | owner | admin | operator | viewer |
+|---|---|---|---|---|
+| `GET /api/duts` | 完整 | 完整 | 完整 | **精简**（白名单 9 字段 + `redacted:true`） |
+| `GET /api/suites` `/api/plan` `/api/tests` | ✅ | ✅ | ✅ | 403 |
+| 机位/机架写、导出、密钥、日志清理 | ✅ | ✅ | 403 | 403 |
+| `POST /api/runs` `/api/lots` `/stop` `/resume` | ✅ | ✅ | ✅ | 403 |
+| `GET /api/runs` `/lots` `/stats` `/logs` `/report` | ✅ | ✅ | ✅ | ✅（`os_ip` 被剔除） |
+| `GET/POST/PUT /api/users`、`/api/audit` | ✅ | ✅（仅下级） | 403 | 403 |
+
+**新增接口**
+- `GET /api/users`：列表，每行带 `manageable` / `is_self`，附 `manageable_roles`
+- `POST /api/users`：建号（admin 建 operator/viewer；owner 可再建 admin；owner 角色网页不可建）
+- `PUT /api/users/{u}`：改角色 / 启停；改角色会踢掉该账号所有会话
+- `POST /api/users/{u}/password`：重置他人密码（验管理半径）
+- `POST /api/auth/password`：改自己密码（必须验原密码）
+- `GET /api/audit`：最近 N 条操作审计
+
+**审计表 `audit_log`**（只追加）：`ts / actor / actor_role / action / target / detail / ip`。
+覆盖 `user.create` `user.update` `user.reset_password` `user.change_own_password`
+`user.disable|enable` `dut.create|update|delete|retire|restore|import` `rack.save`。
+**审计失败不阻断业务**（只打印告警）—— 否则日志表一锁，全平台不能建号，等于把旁路做成单点。
+
+**CLI 收紧为救急通道**
+- `py -3.9 auth.py init-cli-token` 生成 `data/.cli_token`（0600，已 gitignore）
+- 写操作（create-user / reset-password / disable / enable）必须带 `--token` 或 `MOC_CLI_TOKEN`
+- 库里**没有任何 owner** 时允许不带 token 执行一次（首次引导，与 bootstrap_admin 同性质）
+- token 文件跟着 `DB_PATH` 走（同一目录），换库不会串
+
+**前端**
+- `common.js` 增加 `CAN` 能力表 + `can(what, role)` + `applyNavByRole()`；
+  导航项标 `data-need="users|viewConfig"` 自动显隐
+- `ROLE_META` 修正：operator→工程师、viewer→操作员（角色值不变，只改显示名）
+- **修掉一个真 bug**：`duts.js` 的 `applyRole()` 原来写死 `role === "admin"`，
+  导致 owner 在机位配置页**所有按钮都被禁用**（权限最高反而不能操作）
+- 新增 `/web/users.html` + `users.js`：账号列表（改角色/重置密码/启停）、审计列表
+- 操作员（viewer）视图：单台页只留"测试记录 + 运行详情"（`body.viewer-only`）；
+  看板隐藏批次提交与扫码栏；抽屉里隐藏"停止/续跑"
+- **修掉一个真 bug**：`grid.html` 的"退出"按钮没有 `onclick`，点了没反应
+
+**验证（TestClient + 临时库，四角色全覆盖）**
+```
+admin 建 admin/owner → 403           admin 建 operator/viewer → 201
+owner 建 admin → 201                  owner 网页建 owner → 403
+admin 改自己 / 把 operator 提成 admin → 403
+operator: duts 200(完整) / suites 200 / rack PUT 403 / users 403 / runs POST 通过
+viewer:   duts 200(精简 9 字段) / suites 403 / plan 403 / runs 200 / lots 200
+          users 403 / audit 403 / rack PUT 403 / runs POST 403
+CLI: 无 token 拒绝 / 错 token 拒绝 / 正确 token 建号成功 / 环境变量方式成功
+```
+
+> **P4-B 未做**：把 `config/stations` 接入运行链路（机位档案加 `station` 字段 →
+> 下发前 `extract_runner` 采集 → 子进程 `MOC_VARS_FILE`）。这一步会动 `run_runner`，
+> 单独做并留验证窗口。

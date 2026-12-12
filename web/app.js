@@ -23,7 +23,16 @@ const S = {
 
 async function init() {
   // 顶栏账号 + 角色标签统一在 common.js 渲染（四页同一套，避免文案漂移）
-  await loadWho();
+  const me = await loadWho();
+
+  // 操作员（viewer）：只看进度/日志，不给发起入口，也不给机位配置细节。
+  // 这是"少看一屏"而不是"权限边界"——接口照样会 403。
+  if (!can("run", me && me.role)) {
+    document.body.classList.add("viewer-only");
+    // 空态文案要跟着角色走：操作员没有"左侧选 DUT"这回事，照抄会让人找半天
+    const le = $("live-empty");
+    if (le) le.textContent = "点上面任意一条测试记录，即可查看该轮的执行阶段、进度与日志。";
+  }
 
   try {
     const h = await api("/health");
@@ -32,7 +41,10 @@ async function init() {
   } catch (e) {
     $("env-info").textContent = "服务未就绪";
   }
-  await loadSuites();
+  // 套件/测试项属于配置，viewer 无权限（接口会 403），直接跳过避免控制台报错
+  if (can("run", me && me.role)) {
+    await loadSuites();
+  }
   await loadDuts();
   await loadHistory();
 }

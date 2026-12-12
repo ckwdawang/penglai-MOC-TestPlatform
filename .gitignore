@@ -14,6 +14,8 @@ build/
 
 # ========== 生产数据（含真实 DUT / SN / 物料记录） ==========
 data/test.db
+# CLI 本地建号令牌：能登服务器就能重置它，别让它进版本库
+data/.cli_token
 data/test.db-wal
 data/test.db-shm
 # 机位密码加密密钥。**绝对不能提交**：提交了等于把库里所有密文变成明文

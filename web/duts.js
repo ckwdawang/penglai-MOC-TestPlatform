@@ -481,19 +481,31 @@ function bindDelegates() {
   });
 }
 
-/** 非 admin 只读：后端也会拦，这里只是别让人白点一遍 */
+/** 没有改配置的权限就灰掉写入口：后端也会拦，这里只是别让人白点一遍。
+ *
+ * 注意用的是 can("config") 而不是 role === "admin"：
+ * 之前写死 admin，导致 owner（开发者）在机位配置页所有按钮都被禁用 ——
+ * 权限最高的角色反而不能操作，是典型的"角色判断散落各处"的坑。
+ */
 function applyRole() {
-  if (C.role === "admin") return;
+  if (can("config", C.role)) return;
   const sel = '[onclick*="saveRack"],[onclick*="openBulk"],[onclick*="importYaml"],' +
               '[onclick*="openForm"],#btn-save,#btn-retire,#btn-hard,#btn-restore';
   document.querySelectorAll(sel).forEach((b) => {
     b.disabled = true;
-    b.title = "需要 admin 权限";
+    b.title = "需要管理员（admin）或开发者（owner）权限；工程师可查看但不能修改";
   });
+  // 工程师/操作员看得到配置，但不该看到"导出明文密码"这种动作
+  document.querySelectorAll('[onclick*="exportYaml"]').forEach((b) => {
+    b.disabled = true;
+    b.title = "导出含凭据，仅管理员可用";
+  });
+  const hint = $("readonly-hint");
+  if (hint) hint.style.display = "inline";
 }
 
 async function loadKeyInfo() {
-  if (C.role !== "admin") return;
+  if (!can("config", C.role)) return;
   try {
     const k = await api("/api/security/key");
     const el = $("key-info");
@@ -508,6 +520,11 @@ async function init() {
   bindDelegates();
   const me = await loadWho();
   C.role = (me && me.role) || "";
+  // 操作员（viewer）看不到配置：手动输 URL 也挡在这里
+  if (!can("viewConfig", C.role)) {
+    location.replace("/web/grid.html");
+    return;
+  }
   applyRole();
   loadKeyInfo();
   await loadSuites();

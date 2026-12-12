@@ -66,22 +66,54 @@ function badge(status) {
 }
 
 /* ---------------- 顶栏账号与角色 ----------------
- * 角色配色走工业 HMI 的约定：红=最高权限/危险，靛=开发，绿=常规操作，灰=只读。
+ * 角色配色走工业 HMI 的约定：红=最高权限，靛=开发，绿=常规操作，灰=只读。
  * 文字用中文，因为现场看的是"我能不能动"，不是英文单词。
  *
- * 注意：后端 auth.ROLES 目前只有 admin / operator / viewer；
- * owner 是预留位（未来加开发角色时不用再改前端）。
+ * 角色值（库里存的）与显示名是两回事，别混：
+ *   owner    → 开发者  平台全部权限，只能服务器 CLI 创建
+ *   admin    → 管理员  现场运维，管下级账号、改配置、跑测试
+ *   operator → 工程师  跑测试 + 看配置（配置只读，后端拒绝写）
+ *   viewer   → 操作员  只看阶段/进度/机台状态/日志报告
+ *
+ * viewer 这个值刻意不改名：库里已有账号、历史 runs.operator 和审计都按它写的，
+ * 改名等于要迁移三处并且和外部脚本对不上。
  */
 const ROLE_META = {
-  admin:    { label: "管理员", cls: "role-admin" },
   owner:    { label: "开发者", cls: "role-owner" },
-  operator: { label: "操作员", cls: "role-operator" },
-  viewer:   { label: "观察者", cls: "role-viewer" },
+  admin:    { label: "管理员", cls: "role-admin" },
+  operator: { label: "工程师", cls: "role-operator" },
+  viewer:   { label: "操作员", cls: "role-viewer" },
 };
+
+/* 与后端 auth.py 的能力元组一一对应。前端只用来"灰按钮/藏面板"，
+ * 真正的判定在后端 —— 改 DOM 绕不过去。 */
+const CAN = {
+  run:        ["owner", "admin", "operator"],
+  config:     ["owner", "admin"],                 // 改配置
+  viewConfig: ["owner", "admin", "operator"],     // 看配置
+  users:      ["owner", "admin"],                 // 账号管理
+};
+
+function can(what, role) {
+  const list = CAN[what] || [];
+  return list.indexOf(role || (window.CUR_ROLE || "")) >= 0;
+}
 
 function roleChip(role) {
   const m = ROLE_META[role] || { label: role || "未知", cls: "role-viewer" };
   return `<span class="role-chip ${m.cls}" title="角色：${esc(role || "-")}">${esc(m.label)}</span>`;
+}
+
+/**
+ * 按角色显隐导航入口：元素上标 `data-need="users|viewConfig|config|run"`。
+ *
+ * 只是"别让人点进去再吃 403"，不是权限边界 —— 真正的判定在接口层。
+ * 手动输 URL 的兜底：配置类页面在自己 init() 里再判一次并跳走。
+ */
+function applyNavByRole(role) {
+  document.querySelectorAll("[data-need]").forEach((el) => {
+    el.style.display = can(el.dataset.need, role) ? "" : "none";
+  });
 }
 
 /**
@@ -98,6 +130,8 @@ async function loadWho() {
     el.innerHTML =
       `<span class="who-name">${esc(u.username || "-")}</span>${roleChip(u.role)}`;
     el.dataset.role = u.role || "";
+    window.CUR_ROLE = u.role || "";       // can() 的默认取值来源
+    applyNavByRole(u.role || "");
     return u;
   } catch (e) {
     return null;   // 未登录会由 api() 跳转登录页

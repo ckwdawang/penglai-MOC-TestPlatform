@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>账号管理 · MOC 测试平台</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="brand-mark">MO<span>C</span></span>
+    <div class="brand-txt">
+      <span class="brand-name">账号管理</span>
+      <span class="brand-sub">Users / Roles</span>
+    </div>
+    <span class="brand-div"></span>
+    <span class="who" id="who"></span>
+  </div>
+  <nav class="hdr-actions">
+    <a class="hdr-btn" href="/web/">单台测试</a>
+    <a class="hdr-btn" href="/web/grid.html">槽位看板</a>
+    <a class="hdr-btn" href="/web/stats.html" data-need="viewConfig">统计与对比</a>
+    <a class="hdr-btn" href="/web/duts.html" data-need="viewConfig">机位配置</a>
+    <a class="hdr-btn is-current" href="/web/users.html" aria-current="page" data-need="users">账号管理</a>
+    <a class="hdr-btn danger" href="#" onclick="logout();return false;">退出</a>
+  </nav>
+</header>
+
+<div class="cfg-wrap">
+
+  <!-- ============ 账号列表 ============ -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>账号与权限</h2>
+      <div class="toolbar" style="margin:0">
+        <span class="muted" id="u-stat"></span>
+        <button id="btn-new" onclick="openForm(null)">新增账号</button>
+        <button class="ghost" onclick="reload()">刷新</button>
+      </div>
+    </div>
+
+    <p class="muted" style="font-size:11.5px;margin:0 0 8px">
+      管理半径：开发者可管管理员/工程师/操作员；管理员只能管工程师/操作员。
+      <b>开发者（owner）账号只能在服务器本机用 CLI 创建</b>，网页不可建也不可改 ——
+      否则拿到管理员的人可以给自己提权。
+    </p>
+
+    <table class="grid">
+      <thead>
+        <tr>
+          <th style="width:150px">用户名</th>
+          <th style="width:150px">角色</th>
+          <th style="width:90px">状态</th>
+          <th style="width:170px">最近登录</th>
+          <th style="width:170px">创建时间</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="u-body">
+        <tr><td colspan="6" class="empty">加载中…</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ============ 审计 ============ -->
+  <section class="panel">
+    <div class="panel-head">
+      <h2>操作审计</h2>
+      <div class="toolbar" style="margin:0">
+        <span class="muted" id="a-stat"></span>
+        <button class="ghost" onclick="loadAudit()">刷新</button>
+      </div>
+    </div>
+    <table class="grid">
+      <thead>
+        <tr>
+          <th style="width:180px">时间</th>
+          <th style="width:150px">操作人</th>
+          <th style="width:170px">动作</th>
+          <th style="width:120px">对象</th>
+          <th>详情</th>
+          <th style="width:110px">来源</th>
+        </tr>
+      </thead>
+      <tbody id="a-body">
+        <tr><td colspan="6" class="empty">加载中…</td></tr>
+      </tbody>
+    </table>
+    <p class="muted" style="font-size:11.5px;margin:8px 0 0">
+      只追加不修改。审计展示最近 100 条；CLI 操作记为 <span class="mono">cli(local)</span>。
+    </p>
+  </section>
+
+</div>
+
+<!-- ============ 弹窗 ============ -->
+<div class="modal-mask" id="mask" onclick="if(event.target===this)closeModal()">
+  <div class="modal" style="width:min(560px,96vw)">
+    <div class="modal-head">
+      <span id="m-title">新增账号</span>
+      <button class="ghost" onclick="closeModal()">关闭</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="cfg-form">
+        <div class="field">
+          <label>用户名 <span class="req">*</span></label>
+          <input type="text" id="f-username" placeholder="2~32 位，登录名" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>角色 <span class="req">*</span></label>
+          <select id="f-role"></select>
+        </div>
+        <div class="field full" id="pwd-field">
+          <label id="pwd-label">初始密码 <span class="req">*</span></label>
+          <input type="password" id="f-password" placeholder="至少 6 位；建完请让对方首次登录后修改"
+                 autocomplete="new-password">
+        </div>
+      </div>
+      <div class="modal-msg" id="m-msg"></div>
+    </div>
+
+    <div class="modal-foot">
+      <button id="btn-save" onclick="submitForm()">保存</button>
+      <button class="ghost" onclick="closeModal()">取消</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="/web/common.js"></script>
+<script src="/web/users.js"></script>
+</body>
+</html>
