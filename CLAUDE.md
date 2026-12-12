@@ -86,6 +86,8 @@ set MAX_CONCURRENT_RUNS=40 && py -3.9 app.py     :: 老化架整批上架，按�
        → Popen: run_test.py --mode fct --suite <临时suite>
             env: MOC_SN（跳过扫码）/ MOC_ENV_FILE（每台独立 env）
                  MOC_ROUND_STAMP（轮次目录唯一标识）
+       → 若机位绑了 station：先全量前置采集变量 → logs/runs/<id>/vars.json
+         （失败即整轮 error，子进程不启动）
        → 按 stages 依次 Popen（先 fct 再 kk）；批次场景下 KK 由
          lot_orchestrator 单独建 run，不在这里连跑
        → 解析日志 → run_items → 定位 report_dir → runs.update_run()
@@ -163,7 +165,7 @@ C:\蓬莱测试平台\
 ├── run_multi.py             # 旧多 DUT 入口（legacy，见第 2 节）
 ├── build_pkg.py             # pyc 封装脚本（含打包后冒烟测试）
 ├── config\
-│   ├── stations\            # 机台配置（通用平台，当前未接入运行链路）
+│   ├── stations\            # 机台配置（机位 station 字段指向此处，P4-B 已接入）
 │   ├── plans\               # 测试方案（与机台解耦）
 │   ├── globals.yaml         # 平台级全局变量
 │   ├── vars.py              # 用例侧读取 MOC_VARS_FILE

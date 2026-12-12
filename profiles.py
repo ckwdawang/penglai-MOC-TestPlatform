@@ -66,6 +66,8 @@ def _public_view(raw: Dict[str, Any]) -> Dict[str, Any]:
         "rack": raw.get("rack") or "A",
         "slot_code": code,
         "slot": dut_store.parse_slot(code)[1] if code else None,  # 兼容旧前端
+        # 绑定的机台配置（config/stations/<station>.yaml）。空 = 走旧的 env 路径
+        "station": raw.get("station") or "",
         "note": raw.get("note") or "",
         "has_own_credential": bool((raw.get("os_user") or "").strip()),
         "retired": bool(raw.get("deleted_at")),
@@ -330,6 +332,7 @@ def import_from_yaml(operator: str = "", overwrite: bool = False) -> Dict[str, A
             "os_user": raw.get("os_user") or "",
             "os_pass": raw.get("os_pass") or "",
             "enabled": raw.get("enabled", True),
+            "station": raw.get("station") or "",
             "note": raw.get("note") or "",
         }
         # yaml 里若有 slot 序号（旧字段），换算成 R/S；没有就留空等人工分配，
@@ -380,6 +383,7 @@ def export_yaml(plain: bool = False) -> Dict[str, Any]:
             "enabled": bool(raw.get("enabled")),
             "rack": raw.get("rack") or "A",
             "slot_code": raw.get("slot_code") or "",
+            "station": raw.get("station") or "",
             "note": raw.get("note") or "",
         })
     return {

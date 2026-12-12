@@ -109,6 +109,8 @@ def submit_run(dut_id: str, suite: str = "", sn: str = "",
             # 槽位快照：下发这一刻的物理位置。之后机位换了位置或退役，
             # 历史 run 仍然指得回当初那一格。
             slot_code=(prof.get("slot_code") or ""),
+            # 机台配置快照：这轮按哪套 station 采集变量。空 = 走旧的 env 路径
+            station=(prof.get("station") or ""),
         )
     except Exception:
         planner.cleanup_temp(run_id)   # 建表失败要回滚临时文件

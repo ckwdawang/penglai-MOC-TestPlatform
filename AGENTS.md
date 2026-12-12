@@ -644,7 +644,7 @@ Plan（测试方案）+ Case（用例）：用例声明 capabilities，平台按
 | **P1** | 配置模型 + 校验：`config/stations/*.yaml`、`config/plans/*.yaml` 结构落地；`station_schema.py` 做 schema/引用/冲突校验 | 示例机台通过校验；错误配置能准确报错；**运行链路完全不动** | 进行中 |
 | **P2** | 变量系统：global/station/extract/constants + `${name}` 引用 + 优先级 | `variable_store.py` 可独立校验/展示/导出；循环与未定义引用能报错 | **内核完成**（子进程接线待 P3，因 extract 需要 transport 才能执行） |
 | **P3** | Transport 抽象：ssh 收编现有 SessionManager，新增 serial（pyserial）、ftp；设备锁覆盖串口；全量前置采集执行 | `tests/selftest_p3.py` 全绿；demo 套件 D-10 PASS | **完成** |
-| **P4** | 鉴权重排 + 网页建号 + 审计：角色能力元组、配置区只读锁定、账号管理接口、CLI token | 越权调接口 403；建号有审计 | **P4-A 完成**（P4-B 接线待做） |
+| **P4** | 鉴权重排 + 网页建号 + 审计 + **station 接入运行链路** | 越权调接口 403；建号有审计；绑定 station 后变量能注入用例 | **完成**（A/B 均已完成） |
 
 > **顺序不可调**：先有配置与变量，transport 才有地方声明；先有 transport，鉴权才知道要保护哪些资源。
 > 反过来做会把权限判断写死在"机型/字段"上，越改越乱。
@@ -802,3 +802,46 @@ CLI: 无 token 拒绝 / 错 token 拒绝 / 正确 token 建号成功 / 环境变
 > **P4-B 未做**：把 `config/stations` 接入运行链路（机位档案加 `station` 字段 →
 > 下发前 `extract_runner` 采集 → 子进程 `MOC_VARS_FILE`）。这一步会动 `run_runner`，
 > 单独做并留验证窗口。
+
+#### 12.9 P4-B 交付：station 接入运行链路（2026-12-12）
+
+**一句话**：机位档案新增 `station` 字段，绑了就在下发前做「全量前置采集」，
+把变量通过 `MOC_VARS_FILE` 注入子进程；**没绑就完全走旧路径**。
+
+**改动点（4 处）**
+
+| 文件 | 改动 |
+|---|---|
+| `dut_store.py` | 建表加 `station TEXT`；`init_dut_db()` 用 `PRAGMA table_info` 判断后 `ALTER TABLE`；`WRITABLE` 加 `station`，写入时校验 `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`（防 `../`） |
+| `profiles.py` | `_public_view` / yaml 导入 / 导出 三处带上 `station` |
+| `runs.py` | 建表加 `station TEXT` + 迁移 + `create_run(station=)`；下发时快照「当时按哪套配置采集」 |
+| `run_manager.py` | `submit_run` 从 profile 取 `station` 传给 `create_run` |
+| `run_runner.py` | 新增 `_collect_station_vars()`；`execute_run` 在 Popen 前调用，成功才设 `MOC_VARS_FILE` |
+| `app.py` | `DutCreate/DutUpdate` 加 `station`；新增 `GET /api/stations`（读 `config/stations/*.yaml` 返回 id/名称/targets/plans） |
+| `web/duts.*` | 表单加「机台配置 station」下拉；列表加「机台配置」列 |
+
+**关键语义（不要随手改）**
+
+1. **没绑 station = 零影响**：`station` 为空时整段采集跳过，`MOC_VARS_FILE` 不设，
+   `vars.json` 不生成。现有 MOC1.5/2.0 机位全是这个状态。
+2. **采集失败 = 整轮不启动**：抛 `RuntimeError` → run 落 `error`，**子进程根本不起来**
+   （不会生成 `fct.log`）。理由：带半套变量跑最危险，用例会读残留值，
+   表现为"过了但其实是假的"。
+3. **产物落在 `logs/runs/<run_id>/vars.json`**：跟日志一起被 30 天清理，不留野文件，
+   也是复盘"这轮用了哪些变量"的唯一依据。
+4. **`station` 不校验文件存在性**（只在运行时校验）：允许"先绑定、后建配置"，
+   配置被删也不会卡住编辑。
+
+**实测（临时库，2026-12-12）**
+
+| 场景 | 结果 |
+|---|---|
+| 绑定 `st-demo` → demo 套件 | `vars.json` 8 变量；`DEMO_VARS` PASS（`demo_combo=TD0000-750`） |
+| 绑定不存在的 station | `error`，提示"配置不存在（期望 …）"，无 `fct.log` |
+| 绑定 `st-j43-01`（设备离线） | `error`，提示"采集失败：TimeoutError …"，无 `fct.log` |
+| 不绑 station | `run.station=None`、无 `vars.json`、`DEMO_VARS` SKIP（与改造前一致） |
+| `station: ../etc/passwd` | 400 拒绝 |
+
+> 注意：走 Web 链路时**环境检查仍按机位的 `os_ip` 连接**，`st-demo` 用的
+> `192.0.2.10` 是文档保留地址，所以验证变量链路必须带 `skip_env_check=true`。
+> 这不是 P4-B 的缺陷 —— 环境检查与变量采集是两条独立的前置链路。

@@ -106,6 +106,7 @@
             <th style="width:140px">BMC IP</th>
             <th style="width:70px">env</th>
             <th style="width:70px">套件</th>
+            <th style="width:130px">机台配置</th>
             <th style="width:64px">状态</th>
             <th style="width:120px">操作</th>
           </tr>
@@ -152,6 +153,12 @@
         <div class="field">
           <label>默认套件</label>
           <select id="f-suite"></select>
+        </div>
+        <div class="field">
+          <label>机台配置 station</label>
+          <select id="f-station">
+            <option value="">不绑定（走 config/env 旧路径）</option>
+          </select>
         </div>
         <div class="field">
           <label>OS IP</label>

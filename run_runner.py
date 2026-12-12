@@ -125,6 +125,44 @@ def make_round_stamps(run_id: str) -> Dict[str, str]:
 _REPORT_TAGS = ("MOC2_0_kk_run", "MOC1_5_kk_run", "MOC2_0_runs", "MOC1_5_runs")
 
 
+def _collect_station_vars(run_id: str, station_id: str,
+                          run_dir: Path) -> Path:
+    """全量前置采集：把机台配置里的变量（含运行时从设备导出的）采集并落 JSON。
+
+    用户确认的规则是"全量前置"：任何一步采集失败就**整轮不启动**，
+    而不是带着半套变量去跑 —— 后者最危险，用例会拿上一次的残留值判定，
+    表现为"过了但其实是假的"。
+
+    产物放 `logs/runs/<run_id>/vars.json`：
+    - 跟日志一起被 30 天保留策略回收，不留野文件
+    - 本轮实际用了什么变量，事后能从这里复盘
+    """
+    import extract_runner
+
+    station_path = BASE_DIR / "config" / "stations" / f"{station_id}.yaml"
+    if not station_path.exists():
+        raise RuntimeError(
+            f"机位绑定的机台配置「{station_id}」不存在（期望 {station_path}）")
+    out_path = run_dir / "vars.json"
+
+    def _log(msg: str) -> None:
+        try:
+            with open(run_dir / "runner.log", "a", encoding="utf-8") as f:
+                f.write(f"[{now_str()}] [vars] {msg}\n")
+        except Exception:
+            pass
+
+    _log(f"开始采集机台变量 station={station_id}（配置文件 {station_path.name}）")
+    try:
+        payload = extract_runner.build_vars(station_path, out_path, log=_log)
+    except Exception as exc:
+        raise RuntimeError(
+            f"机台变量采集失败（{station_id}）：{type(exc).__name__}: {exc}") from exc
+    _log(f"变量采集完成，共 {len(payload.get('variables') or {})} 个，"
+         f"其中运行时采集 {len(payload.get('extract') or [])} 个")
+    return out_path
+
+
 def _detect_report_dir(started_at: str, sn: str,
                        stamps: Sequence[str] = ()) -> str:
     """定位本轮的报告目录。
@@ -220,8 +258,19 @@ def execute_run(run_id: str, control: RunControl) -> None:
             run_id, prof["os_ip"], (prof.get("env") or "dev").strip(), params
         )
 
+        # ---- 机台配置变量采集（P4-B）----
+        # 只有机位显式绑定了 station 才走这条路；**没绑定 = 完全走旧的 env 路径**，
+        # 现有 MOC1.5/2.0 机位一行不改也照旧。
+        station_id = (prof.get("station") or "").strip()
+        vars_path: Optional[Path] = None
+        if station_id:
+            vars_path = _collect_station_vars(run_id, station_id, run_dir)
+
         child_env = os.environ.copy()
         child_env["MOC_ENV_FILE"] = str(env_path)
+        if vars_path is not None:
+            # 用例侧用 config/vars.py 的 var() 读这个文件
+            child_env["MOC_VARS_FILE"] = str(vars_path)
         child_env["PYTHONUNBUFFERED"] = "1"
         # 强制子进程（及孙进程 TestRunner/用例）的标准流用 UTF-8。
         # 不设这一项时，Windows 下 sys.stdout 的编码取决于"服务是从哪个终端启动的"：

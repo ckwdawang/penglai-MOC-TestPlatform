@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS dut_profiles (
     slot_code  TEXT,
     slot_row   INTEGER,
     slot_col   INTEGER,
+    station    TEXT,
     note       TEXT,
     created_at TEXT,
     updated_at TEXT,
@@ -80,7 +81,11 @@ CREATE TABLE IF NOT EXISTS app_settings (
 
 #: 可写列白名单（dut_id 不在其中：主键不可改；时间和操作人由本模块维护）
 WRITABLE = ("name", "env", "suite", "os_ip", "bmc_ip", "os_user", "os_pass",
-            "enabled", "rack", "slot_code", "note")
+            "enabled", "rack", "slot_code", "station", "note")
+
+#: 机台 station id 的合法形式：与 config/stations/<id>.yaml 的文件名一一对应。
+#: 限定字符集是防"填了 ../ 之类把采集器引到别的目录去"。
+_STATION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 #: 机架尺寸的默认值：4 排 × 10 列 = 40 槽位，正好一台标准老化架
 DEFAULT_RACK = {"rows": 4, "cols": 10, "name": "A"}
@@ -107,6 +112,10 @@ def init_dut_db() -> None:
         for sql in INDEX_PROFILES:
             conn.execute(sql)
         conn.execute(CREATE_SETTINGS)
+        # 老库补列（P4-B 引入）：CREATE TABLE IF NOT EXISTS 不会给已存在的表加列
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(dut_profiles)")}
+        if "station" not in cols:
+            conn.execute("ALTER TABLE dut_profiles ADD COLUMN station TEXT")
 
 
 # ---------------------------------------------------------------- 槽位编号
@@ -299,6 +308,12 @@ def _normalize(payload: Dict[str, Any]) -> Dict[str, Any]:
             out[k] = secret.encrypt(v)
         elif k == "slot_code":
             out[k] = norm_slot(v)
+        elif k == "station":
+            val = (v or "").strip() if isinstance(v, str) else ""
+            if val and not _STATION_RE.match(val):
+                raise StoreError(
+                    f"station 只能是文件名（字母数字 _ . -），当前 {v!r}")
+            out[k] = val
         elif v is None:
             out[k] = ""
         else:

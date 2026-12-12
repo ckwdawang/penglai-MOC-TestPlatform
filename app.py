@@ -25,6 +25,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import yaml
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -52,6 +53,8 @@ from tests_registry import list_tests
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
+#: 机台配置目录（通用产测平台 P1 起）。机位档案的 station 字段指向这里的 <id>.yaml
+STATIONS_DIR = BASE_DIR / "config" / "stations"
 
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9\-.]{0,253})$")
 
@@ -480,6 +483,9 @@ class DutCreate(BaseModel):
     enabled: bool = True
     rack: Optional[str] = "A"
     slot_code: Optional[str] = Field(default=None, description="物理槽位，如 R1-S3；留空=未分配")
+    station: Optional[str] = Field(
+        default=None,
+        description="绑定的机台配置 id（config/stations/<id>.yaml）；留空=走旧的 env 路径")
     note: Optional[str] = None
 
 
@@ -500,6 +506,7 @@ class DutUpdate(BaseModel):
     enabled: Optional[bool] = None
     rack: Optional[str] = None
     slot_code: Optional[str] = None
+    station: Optional[str] = None
     note: Optional[str] = None
 
 
@@ -541,6 +548,44 @@ def _redact_run(user: Optional[Dict[str, Any]], run: Dict[str, Any]) -> Dict[str
         return run
     run.pop("os_ip", None)
     return run
+
+
+@app.get("/api/stations")
+def api_stations(request: Request) -> Dict[str, Any]:
+    """可用机台配置清单（config/stations/*.yaml），供机位绑定下拉使用。
+
+    只返回"绑定时要看的摘要"（id / 名称 / 目标角色与连接方式 / 方案），
+    不做完整校验 —— 结构问题由 `station_schema.py check-all` 统一拦，别在
+    每次打开配置页都跑一遍跨文件冲突检测。
+    """
+    if not auth.can_view_config(_current_user(request)):
+        raise _err(403, "FORBIDDEN", "操作员不能查看机台配置")
+    items = []
+    for f in sorted(STATIONS_DIR.glob("*.yaml")):
+        try:
+            data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        except Exception as exc:
+            items.append({"id": f.stem, "name": f.stem, "error":
+                          f"读取失败: {type(exc).__name__}: {exc}"})
+            continue
+        targets = []
+        for t in (data.get("targets") or []):
+            targets.append({
+                "name": t.get("name") or "",
+                "role": t.get("role") or "",
+                "transport": t.get("transport") or "",
+                "capabilities": t.get("capabilities") or [],
+                "enabled": bool(t.get("enabled", True)),
+            })
+        items.append({
+            "id": str(data.get("id") or f.stem),
+            "file": f.name,
+            "name": data.get("name") or f.stem,
+            "targets": targets,
+            "plans": data.get("plans") or [],
+            "extract_count": len((data.get("variables") or {}).get("extract") or []),
+        })
+    return {"total": len(items), "stations": items}
 
 
 def _require_admin(request: Request) -> Dict[str, Any]:

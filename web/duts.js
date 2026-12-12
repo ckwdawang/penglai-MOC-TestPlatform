@@ -14,6 +14,7 @@ const C = {
   duts: [],
   rack: { rows: 4, cols: 10, name: "A" },
   suites: [],
+  stations: [],    // config/stations 清单（机台配置）
   role: "",
   editing: null,   // 正在编辑的 dut_id（null = 新增）
   retired: false,  // editing 的那个是否已退役
@@ -38,6 +39,32 @@ async function loadSuites() {
     const el = $(id);
     if (el) el.innerHTML = `<option value="">各机位默认</option>` + opts;
   }
+}
+
+/**
+ * 机台配置（config/stations/*.yaml）清单，供"绑定"下拉使用。
+ *
+ * 绑定的意义：下发测试前按该配置**全量前置采集变量**（含从设备导出的），
+ * 采不到就整轮不启动。不绑定则完全走旧的 config/env 路径，行为与之前一致。
+ */
+async function loadStations() {
+  try {
+    const d = await api("/api/stations");
+    C.stations = d.stations || [];
+  } catch (e) {
+    C.stations = [];
+  }
+  const el = $("f-station");
+  if (!el) return;
+  const opts = C.stations.map((st) => {
+    const caps = (st.targets || [])
+      .filter((t) => t.enabled)
+      .map((t) => `${t.role}/${t.transport}`)
+      .join(" ");
+    return `<option value="${esc(st.id)}">${esc(st.id)} · ${esc(st.name)}` +
+           (caps ? `（${esc(caps)}）` : "") + `</option>`;
+  }).join("");
+  el.innerHTML = `<option value="">不绑定（走 config/env 旧路径）</option>` + opts;
 }
 
 async function reload() {
@@ -168,7 +195,7 @@ function renderTable() {
   const q = val("q").toLowerCase();
   const rows = C.duts.filter((d) => match(d, q));
   if (!rows.length) {
-    $("tbody").innerHTML = `<tr><td colspan="9" class="empty">${
+    $("tbody").innerHTML = `<tr><td colspan="10" class="empty">${
       C.duts.length ? "没有匹配的机位" : "还没有机位，点右上「＋ 新增机位」或「批量添加」"}</td></tr>`;
     $("list-stat").textContent = `0 / ${C.duts.length}`;
     return;
@@ -182,6 +209,9 @@ function renderTable() {
       <td class="mono">${esc(d.bmc_ip || "—")}</td>
       <td>${esc(d.env || "—")}</td>
       <td>${esc(d.suite || "—")}</td>
+      <td class="mono">${d.station
+        ? `<span title="config/stations/${esc(d.station)}.yaml">${esc(d.station)}</span>`
+        : "—"}</td>
       <td>${stateBadge(d)}</td>
       <td>
         <button class="link-btn" data-act="edit">编辑</button>
@@ -222,6 +252,7 @@ function openForm(dutId, slotCode) {
   $("f-slot").value = d ? (d.slot_code || "") : (slotCode || "");
   $("f-env").value = d ? (d.env || "dev") : "dev";
   fillSuites(d ? d.suite : "");
+  $("f-station").value = d ? (d.station || "") : "";
   $("f-osip").value = d ? d.os_ip : "";
   $("f-bmcip").value = d ? d.bmc_ip : "";
   $("f-enabled").checked = d ? !!d.enabled : true;
@@ -264,6 +295,7 @@ async function submitForm() {
     os_ip: val("f-osip"),
     bmc_ip: val("f-bmcip"),
     slot_code: val("f-slot"),
+    station: val("f-station"),
     note: val("f-note"),
     enabled: $("f-enabled").checked,
   };
@@ -528,6 +560,7 @@ async function init() {
   applyRole();
   loadKeyInfo();
   await loadSuites();
+  await loadStations();
   await reload();
 }
 

@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS runs (
     dut_id      TEXT NOT NULL,
     os_ip       TEXT,
     slot_code   TEXT,
+    station     TEXT,
     suite       TEXT,
     plan_suite  TEXT,
     sn          TEXT,
@@ -166,6 +167,11 @@ def init_runs_db() -> None:
             # 换位置，槽位号只存在于 dut_profiles 一张表里；不快照的话，
             # 事后查"这台机器当时在第几排第几个"就永久丢失了。
             conn.execute("ALTER TABLE runs ADD COLUMN slot_code TEXT")
+        if "station" not in cols:
+            # 本轮实际使用的机台配置 id（config/stations/<id>.yaml）。
+            # 与 slot_code 同理：机位改绑/删除后，历史仍能查到"当时按哪套
+            # 机台配置采集的变量"。为空表示这轮走的是旧的 env 路径。
+            conn.execute("ALTER TABLE runs ADD COLUMN station TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS ix_runs_lot ON runs(lot_id)")
 
 
@@ -190,7 +196,8 @@ def create_run(dut_id: str, suite: str, sn: str = "", test_mode: str = "formal",
                operator: str = "", os_ip: str = "",
                plan_suite: str = "", run_id: str = "",
                skip_env_check: bool = False,
-               lot_id: str = "", slot_code: str = "") -> Dict[str, Any]:
+               lot_id: str = "", slot_code: str = "",
+               station: str = "") -> Dict[str, Any]:
     """创建一轮测试（pending）。该 OS IP 已被占用时抛 ValueError。
 
     suite      : 用户选择的原始 suite（写进历史，便于阅读）
@@ -217,12 +224,12 @@ def create_run(dut_id: str, suite: str, sn: str = "", test_mode: str = "formal",
     try:
         with get_conn(write=True) as conn:
             conn.execute(
-                "INSERT INTO runs (id, dut_id, os_ip, slot_code, suite, plan_suite,"
+                "INSERT INTO runs (id, dut_id, os_ip, slot_code, station, suite, plan_suite,"
                 " sn, test_mode, stages, kk_version, status, exit_code, log_dir,"
                 " report_dir, operator, error_msg, skip_env_check, lot_id,"
                 " created_at, started_at, finished_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,?,NULL,?,NULL,?,?,?,NULL,NULL)",
-                (run_id, dut_id, os_ip or None, slot_code or None, suite,
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,NULL,?,NULL,?,?,?,NULL,NULL)",
+                (run_id, dut_id, os_ip or None, slot_code or None, station or None, suite,
                  plan_suite or suite, sn, test_mode,
                  ",".join(stage_list), kk_version, RunStatus.PENDING,
                  f"logs/runs/{run_id}", operator, 1 if skip_env_check else 0,
