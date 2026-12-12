@@ -69,7 +69,11 @@ CAN_BOARD = ("owner", "admin")
 CAN_CREATE_ADMIN = ("owner",)
 #: 每个角色能创建/管理的最高角色（管理半径：只能管比自己低的或同级的下级）
 MANAGEABLE = {
-    "owner": ("admin", "operator", "viewer"),
+    # owner 的半径含 owner 自己这一级：网页上可以新建/改/删其它 owner 账号。
+    # 仍然**不能操作自己**（见 can_manage 第 1 条）—— 这条是防自锁的底线。
+    "owner": ("owner", "admin", "operator", "viewer"),
+    # admin 的半径**不含 owner 与 admin**：同级与上级都管不了，
+    # 否则拿到 admin 的人可以给自己提权，分级失效。
     "admin": ("operator", "viewer"),
     "operator": (),
     "viewer": (),
@@ -276,6 +280,19 @@ def set_enabled(username: str, enabled: bool) -> bool:
             conn.execute("DELETE FROM sessions WHERE user_id ="
                          " (SELECT id FROM users WHERE username = ?)", (username,))
         return bool(cur.rowcount)
+
+
+def count_owners(exclude: str = "") -> int:
+    """统计 owner 数量（可排除某个用户名），用于"不能删最后一个 owner"的保护。"""
+    with get_conn() as conn:
+        if exclude:
+            row = conn.execute(
+                "SELECT COUNT(1) AS c FROM users WHERE role = 'owner' AND username <> ?",
+                (exclude,)).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT COUNT(1) AS c FROM users WHERE role = 'owner'").fetchone()
+    return int(row["c"]) if row else 0
 
 
 def delete_user(username: str) -> bool:
@@ -505,14 +522,21 @@ def can_manage(user: Optional[Dict[str, Any]], target_role: str,
     1. 不能操作自己 —— 否则 admin 可把自己降级后锁死全站，或越权改自己角色
     2. 目标角色必须在自己的管理半径内（admin 管不了 admin）
     3. 若改角色，**新角色**也必须在管理半径内（admin 不能把人升成 admin）
-    4. owner 角色永不被 Web 管理（只能 CLI）
+    4. **owner 级账号只能由 owner 管理** —— 见 2026-12-12 调整
+
+    第 4 条的历史：最初写的是"owner 永不被 Web 管理"，理由是防 admin 自我提权。
+    但那条规则过头了：连 owner 自己都改不了别的 owner，只能去服务器敲命令。
+    现在改为"只有 owner 能管 owner"，防提权的目的不变（admin 的半径里没有
+    owner 这一级），owner 的日常运维也不必回到 CLI。
     """
     if not user:
         return False
     if target_name and target_name == user.get("username"):
         return False
     if target_role == "owner" or (new_role and new_role == "owner"):
-        return False
+        # 只有 owner 能碰 owner 级账号；admin/operator/viewer 一律拒绝
+        if user.get("role") != "owner":
+            return False
     allowed = manageable_roles(user)
     if target_role not in allowed:
         return False

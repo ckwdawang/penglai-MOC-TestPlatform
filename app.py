@@ -837,14 +837,15 @@ def api_users(request: Request) -> Dict[str, Any]:
 def api_create_user(body: UserCreate, request: Request) -> Dict[str, Any]:
     user = _require_user_admin(request)
     role = (body.role or "operator").strip()
-    if role == "owner":
-        raise _err(403, "FORBIDDEN",
-                   "owner（开发者）只能在服务器本机用 CLI 创建，网页不可建")
+    # 管理半径决定能建什么：owner 半径含 owner/admin/operator/viewer，
+    # admin 半径只有 operator/viewer。不再单独硬拦 owner ——
+    # 那条拦截会让 owner 也只能回服务器敲命令，与"网页是主入口"矛盾。
     if role not in auth.manageable_roles(user):
         raise _err(403, "FORBIDDEN",
                    f"你的角色只能创建 {list(auth.manageable_roles(user))}，不能创建 {role}")
-    if not auth.can_create_admin(user) and role == "admin":
-        raise _err(403, "FORBIDDEN", "只有开发者可以创建管理员")
+    if role == "owner" and not auth.can_create_admin(user):
+        # can_create_admin 目前只有 owner，这里等价于"只有 owner 能建 owner"
+        raise _err(403, "FORBIDDEN", "只有开发者（owner）可以创建开发者账号")
     try:
         item = auth.create_user(body.username, body.password, role)
     except auth.AuthError as exc:
@@ -871,6 +872,13 @@ def api_update_user(username: str, body: UserPatch, request: Request) -> Dict[st
                            target_name=target.get("username") or ""):
         raise _err(403, "FORBIDDEN",
                    "不能管理该账号（可能是自己、同级、上级，或 owner）")
+
+    # 同上：把唯一 owner 降级也走不到（自己动不了自己），留作兜底
+    if (payload.get("role") and target.get("role") == "owner"
+            and payload["role"] != "owner"
+            and auth.count_owners(exclude=username) == 0):
+        raise _err(409, "LAST_OWNER",
+                   "这是唯一的开发者账号，不能改成其它角色；请先创建另一个 owner")
 
     changes = []
     if payload.get("role") and payload["role"] != target.get("role"):
@@ -926,6 +934,12 @@ def api_delete_user(username: str, request: Request) -> Dict[str, Any]:
         raise _err(403, "FORBIDDEN",
                    "不能删除该账号（可能是自己、同级、上级，或 owner）；"
                    "人员离职但需保留追溯请改用「停用」")
+    # 双保险：删掉最后一个 owner 会让平台永久失去全权账号（连网页都建不了 owner）。
+    # 正常情况下走不到这里 —— "不能删自己" + "admin 碰不到 owner" 已经挡住了
+    # 所有能删到最后一个 owner 的路径。留着是为了将来放宽管理半径时兜底。
+    if target.get("role") == "owner" and auth.count_owners(exclude=username) == 0:
+        raise _err(409, "LAST_OWNER",
+                   "这是唯一的开发者账号，不能删除；请先创建另一个 owner 再操作")
     ok = auth.delete_user(username)
     if not ok:
         raise _err(404, "USER_NOT_FOUND", f"账号不存在: {username}")

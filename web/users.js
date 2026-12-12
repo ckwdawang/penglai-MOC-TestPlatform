@@ -52,10 +52,13 @@ function renderUsers() {
           ? `<button class="link-btn" onclick="toggleUser('${esc(u.username)}',false)">停用</button>`
           : `<button class="link-btn" onclick="toggleUser('${esc(u.username)}',true)">启用</button>`) +
         `<button class="link-btn danger-text" onclick="deleteUser('${esc(u.username)}', '${esc(u.role)}')">删除</button>`;
-    } else if (u.role === "owner") {
-      ops = '<span class="muted">仅服务器 CLI 可管理</span>';
     } else if (u.is_self) {
-      ops = '<span class="muted">请用右上角改自己的密码</span>';
+      // 自己不能改自己的角色（防自锁），但**必须能改自己的密码**。
+      // 之前这里写"请用右上角"，而右上角根本没有改密入口 —— 文案指向空气。
+      ops = `<button class="link-btn" onclick="openMyPwd()">修改我的密码</button>`;
+    } else if (u.role === "owner") {
+      // 只有非 owner 会走到这里（owner 看别的 owner 时 manageable 为 true）
+      ops = '<span class="muted">仅开发者（owner）可管理</span>';
     } else {
       ops = '<span class="muted">无管理权限</span>';
     }
@@ -116,16 +119,44 @@ function showMsg(text, kind) {
   el.className = "modal-msg " + (kind || "");
 }
 
+function openMyPwd() {
+  C.mode = "mypwd";
+  C.target = C.me;
+  $("m-title").textContent = `修改我的密码 · ${C.me}`;
+  // 改自己密码不需要看用户名/角色，直接收起这两行，避免出现
+  // "角色下拉默认选中 operator" 这种一眼看去像改错人的误导
+  $("username-field").style.display = "none";
+  $("role-field").style.display = "none";
+  $("f-password").placeholder = "至少 6 位，建议含大小写与符号";
+  $("oldpwd-field").style.display = "";
+  $("pwd2-field").style.display = "";
+  $("pwd-field").style.display = "";
+  $("pwd-label").innerHTML = '新密码 <span class="req">*</span>';
+  $("f-oldpwd").value = "";
+  $("f-password").value = "";
+  $("f-pwd2").value = "";
+  showMsg("改完密码后所有设备（含当前页）需要重新登录。", "info");
+  $("mask").classList.add("show");
+  $("f-oldpwd").focus();
+}
+
 function openForm(username) {
   C.mode = "create";
   C.target = "";
   $("m-title").textContent = "新增账号";
+  $("username-field").style.display = "";
+  $("role-field").style.display = "";
+  $("f-password").placeholder = "至少 6 位；建完请让对方首次登录后修改";
   $("f-username").value = "";
   $("f-username").disabled = false;
   $("f-role").innerHTML = roleOptions("operator");
   $("pwd-field").style.display = "";
   $("pwd-label").innerHTML = '初始密码 <span class="req">*</span>';
   $("f-password").value = "";
+  $("oldpwd-field").style.display = "none";
+  $("pwd2-field").style.display = "none";
+  $("f-oldpwd").value = "";
+  $("f-pwd2").value = "";
   showMsg("");
   $("mask").classList.add("show");
   $("f-username").focus();
@@ -137,10 +168,14 @@ function openRole(username) {
   C.mode = "role";
   C.target = username;
   $("m-title").textContent = `修改角色 · ${username}`;
+  $("username-field").style.display = "";
+  $("role-field").style.display = "";
   $("f-username").value = username;
   $("f-username").disabled = true;
   $("f-role").innerHTML = roleOptions(u.role);
   $("pwd-field").style.display = "none";
+  $("oldpwd-field").style.display = "none";
+  $("pwd2-field").style.display = "none";
   showMsg("改角色会立即踢掉该账号所有会话，对方需重新登录。", "info");
   $("mask").classList.add("show");
 }
@@ -149,6 +184,9 @@ function openPwd(username) {
   C.mode = "pwd";
   C.target = username;
   $("m-title").textContent = `重置密码 · ${username}`;
+  $("username-field").style.display = "";
+  $("role-field").style.display = "";
+  $("f-password").placeholder = "至少 6 位，建议含大小写与符号";
   $("f-username").value = username;
   $("f-username").disabled = true;
   $("f-role").innerHTML = roleOptions("");
@@ -156,6 +194,8 @@ function openPwd(username) {
   $("pwd-field").style.display = "";
   $("pwd-label").innerHTML = '新密码 <span class="req">*</span>';
   $("f-password").value = "";
+  $("oldpwd-field").style.display = "none";
+  $("pwd2-field").style.display = "none";
   showMsg("重置后该账号所有会话失效，需用新密码重新登录。", "info");
   $("mask").classList.add("show");
   $("f-password").focus();
@@ -170,6 +210,23 @@ function closeModal() {
 async function submitForm() {
   const pwd = $("f-password").value;
   try {
+    if (C.mode === "mypwd") {
+      const oldpwd = $("f-oldpwd").value;
+      if (!oldpwd) return showMsg("请先输入原密码", "err");
+      if (!pwd || pwd.length < 6) return showMsg("新密码至少 6 位", "err");
+      if (pwd !== $("f-pwd2").value) return showMsg("两次输入的新密码不一致", "err");
+      if (pwd === oldpwd) return showMsg("新密码不能与原密码相同", "err");
+      await api("/api/auth/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ old_password: oldpwd, new_password: pwd }),
+      });
+      closeModal();
+      // 服务端已删掉本账号全部会话，当前页面再请求就是 401，直接回登录页更清楚
+      alert("密码已修改，请用新密码重新登录。");
+      location.replace("/web/login.html");
+      return;
+    }
     if (C.mode === "create") {
       const username = $("f-username").value.trim();
       const role = $("f-role").value;

@@ -372,7 +372,12 @@ header::before {
 .field { margin-bottom: 10px; }
 .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
 
-input[type=text], input[type=number], select {
+/* 注意：password / search / email 也要列上。
+ * 2026-12-12 实测发现漏了 password —— 密码框用的是浏览器默认宽度（约 180px），
+ * 在整行字段里表现为"输入框没铺满、placeholder 被截断"，
+ * 之前排查"备注没占满整行"时也踩在同一个坑里。 */
+input[type=text], input[type=number], input[type=password],
+input[type=search], input[type=email], select {
   width: 100%;
   padding: 6px 9px;
   border: 1px solid var(--border);
@@ -382,7 +387,8 @@ input[type=text], input[type=number], select {
   font-size: 13px;
   font-family: inherit;
 }
-input[type=text]:focus, input[type=number]:focus, select:focus { outline: none; border-color: var(--accent); }
+input[type=text]:focus, input[type=number]:focus, input[type=password]:focus,
+input[type=search]:focus, select:focus { outline: none; border-color: var(--accent); }
 
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }

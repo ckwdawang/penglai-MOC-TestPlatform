@@ -905,3 +905,53 @@ viewer  : suites 403 / plan 403 / lots POST 403
 审计    : user.delete ×2（含被删账号原角色）
 看板    : operator/viewer 的扫码栏与工具栏 display:none；admin 正常
 ```
+
+#### 12.11 owner 网页可管理 + 自助改密 + 密码框样式缺陷（2026-12-12）
+
+用户反馈两点真实缺陷：
+1. 自己那行写"请用右上角改自己的密码"，**右上角根本没有改密入口** —— 文案指向空气
+2. owner 行写"仅服务器 CLI 可管理"，但用户要求 owner 在网页可管理
+
+**1. owner 的 Web 管理半径放宽**
+
+```python
+MANAGEABLE = {
+    "owner": ("owner", "admin", "operator", "viewer"),   # 含 owner（可建/改/删其它 owner）
+    "admin": ("operator", "viewer"),                     # 仍然碰不到 owner 与 admin
+    ...
+}
+```
+
+`can_manage()` 第 4 条从"owner 永不被 Web 管理"改为"**owner 级账号只能由 owner 管理**"。
+防提权的效果不变（admin 半径里没有 owner），owner 的日常运维不必回 CLI。
+**"不能操作自己"始终保留**，所以唯一 owner 既删不掉也降不了级（`LAST_OWNER` 双保险兜底）。
+
+`POST /api/users` 去掉"owner 只能 CLI 建"的硬拦，改由管理半径决定；
+审计 `user.delete` 记录被删账号原角色。
+
+**2. 账号管理页支持改自己密码**
+
+- 自己那行显示「修改我的密码」→ 弹窗（原密码 + 新密码 + 确认）
+- 走 `POST /api/auth/password`，服务端验原密码；改完清全部会话并跳登录页
+- 弹窗里**收起用户名/角色两行**：改自己密码不需要看它们，留着会出现
+  "角色下拉默认选中 operator"这种一眼看去像改错人的误导
+
+**3. 修掉一个样式缺陷（影响面比想象大）**
+
+全局输入框规则 `input[type=text], input[type=number], select { width: 100% }`
+**漏了 `input[type=password]`**，密码框用的是浏览器默认宽度（约 180px）：
+
+- 表现为"整行字段的输入框没铺满、placeholder 被截断"
+- 之前排查"备注没占满整行"时也踩在同一个坑里（当时没找到根因）
+- 已补齐 `password / search / email`，focus 规则同步
+
+**实测（临时库）**
+
+```
+owner 视角 : dev2/owner manageable=True，自己=False，admin=True（owner 能管 admin）
+            建 owner→201，删 owner→200，删自己→403
+admin 视角 : dev/dev2 manageable=False，删 owner→403，建 owner→403，改 owner 密码→403
+唯一 owner : 删除/降级均被拦（先由"不能操作自己"挡住，LAST_OWNER 兜底）
+自助改密   : 原密码错→400 BAD_OLD_PASSWORD；正确→200；旧密码登录 401、新密码 200
+前端       : admin 行显示「修改我的密码」，owner 行对 admin 显示「仅开发者（owner）可管理」
+```

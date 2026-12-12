@@ -45,9 +45,10 @@
     </div>
 
     <p class="muted" style="font-size:11.5px;margin:0 0 8px">
-      管理半径：开发者可管管理员/工程师/操作员；管理员只能管工程师/操作员。
-      <b>开发者（owner）账号只能在服务器本机用 CLI 创建</b>，网页不可建也不可改 ——
-      否则拿到管理员的人可以给自己提权。
+      管理半径：<b>开发者</b>可管开发者/管理员/工程师/操作员；
+      <b>管理员</b>只能管工程师/操作员，碰不到开发者和其它管理员。
+      任何角色都不能操作自己（防止把自己降级后锁死全站）—— 但<b>可以点自己那行改自己的密码</b>。
+      唯一的开发者账号不能被删除或降级。
     </p>
 
     <table class="grid">
@@ -108,17 +109,27 @@
 
     <div class="modal-body">
       <div class="cfg-form">
-        <div class="field">
+        <div class="field" id="username-field">
           <label>用户名 <span class="req">*</span></label>
           <input type="text" id="f-username" placeholder="2~32 位，登录名" autocomplete="off">
         </div>
-        <div class="field">
+        <div class="field" id="role-field">
           <label>角色 <span class="req">*</span></label>
           <select id="f-role"></select>
+        </div>
+        <div class="field full" id="oldpwd-field" style="display:none">
+          <label>原密码 <span class="req">*</span></label>
+          <input type="password" id="f-oldpwd" placeholder="当前登录密码"
+                 autocomplete="current-password">
         </div>
         <div class="field full" id="pwd-field">
           <label id="pwd-label">初始密码 <span class="req">*</span></label>
           <input type="password" id="f-password" placeholder="至少 6 位；建完请让对方首次登录后修改"
+                 autocomplete="new-password">
+        </div>
+        <div class="field full" id="pwd2-field" style="display:none">
+          <label>确认新密码 <span class="req">*</span></label>
+          <input type="password" id="f-pwd2" placeholder="再输入一次新密码"
                  autocomplete="new-password">
         </div>
       </div>
