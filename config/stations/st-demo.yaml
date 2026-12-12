@@ -1,0 +1,33 @@
+# 演示机台（不连真实设备）
+#
+# 用途：在没有硬件的情况下验证"变量系统 + 采集链路"。
+# 没有 extract 步骤，变量全部来自 station 层（或 --set 注入），
+# 所以 extract_runner 不会发起任何连接。
+
+id: st-demo
+name: DEMO 演示机台（不连真实设备）
+rack: A
+slot: R9-S9
+
+targets:
+  - name: demo-host
+    role: DUT
+    transport: ssh
+    endpoint:
+      host: 192.0.2.10        # RFC 5737 文档保留地址，永远连不上（故意的）
+      port: 22
+    capabilities: [os]
+    user: root
+    password_env: MOC_DEMO_PASS
+
+variables:
+  station:
+    demo_sn: TD0000
+    demo_limit: 750
+    demo_combo: "${demo_sn}-${demo_limit}"    # 嵌套引用：由变量系统算出来
+
+constants:
+  demo_reg:
+    0x10: version
+
+plans: []

@@ -29,3 +29,7 @@ tests:
   # ========== 并行组演示（两项同时跑，总耗时约 4s 而不是 8s）==========
   - {id: "D-8", module: DEMO_PARALLEL_A, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: true}
   - {id: "D-9", module: DEMO_PARALLEL_B, enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: true}
+
+  # ========== 变量系统演示（P3）==========
+  # 没有 MOC_VARS_FILE 时自动 SKIP，不影响其它演示项
+  - {id: "D-10", module: DEMO_VARS,   enable: true, timeout: 15, retry: 0, fail_continue: true, parallel: false}

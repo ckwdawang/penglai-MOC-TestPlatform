@@ -1,0 +1,29 @@
+# 测试方案（与机台解耦）
+#
+# 方案只声明"要跑哪些用例、需要什么能力、带什么参数"，
+# 不写 IP / 端口 / 密码 —— 这些在机台上。同一个方案可以给多台机台用，
+# 平台按机台的 capabilities 决定能不能跑。
+
+id: fct_os
+name: FCT 基础方案（仅 OS 通道）
+
+tests:
+  - id: "1"
+    module: Power_cable_check
+    enable: true
+    parallel: 0
+    timeout: 120
+    retry: 0
+    fail_continue: true
+    requires: [os]                 # 只需要 OS 命令通道
+    params: {}
+
+  - id: "4"
+    module: RTC_CLOCK_SET_MOC
+    enable: true
+    parallel: 0
+    timeout: 180
+    retry: 1
+    fail_continue: true
+    requires: [os]
+    params: { timezone: Asia/Shanghai }

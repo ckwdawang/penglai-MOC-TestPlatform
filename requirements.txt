@@ -4,3 +4,5 @@ paramiko
 # 多DUT监控面板依赖
 flask>=2.0
 flask-socketio>=5.0
+# 串口控制台（UUT 常见接口）；2026-12-12 经用户批准引入
+pyserial>=3.5

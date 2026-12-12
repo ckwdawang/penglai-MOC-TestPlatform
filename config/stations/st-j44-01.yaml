@@ -1,0 +1,62 @@
+# 机台配置（通用产测平台 P1 结构示例）
+#
+# 这台机器演示三件事：
+#   1) 一个机台可以有多个 DUT（主机 + 独立 BMC），用 capabilities 区分能力
+#   2) UUT 是挂在 DUT 下的接口设备，必须声明 parent
+#   3) 未接线的目标用 enabled: false 占位，校验器只查结构、不要求 endpoint
+
+id: st-j44-01
+name: MOC2.0 测试台（J44）
+rack: A
+slot: R1-S2
+
+targets:
+  - name: j44-host
+    role: DUT
+    transport: ssh
+    endpoint:
+      host: 192.168.70.110
+      port: 22
+    capabilities: [os]
+    user: root
+    password_env: MOC_J44_PASS
+
+  # BMC 也是"对端主机"，只是能力不同；用例声明 [bmc] 就会被路由到这里
+  - name: j44-bmc
+    role: DUT
+    transport: ssh
+    endpoint:
+      host: 192.168.70.12
+      port: 22
+    capabilities: [bmc]
+    user: root
+    password_env: MOC_J44_BMC_PASS
+
+  # UUT：挂在主机下的接口设备（串口 console）。现场没接线，先占位。
+  - name: j44-uart0
+    role: UUT
+    parent: j44-host
+    transport: serial
+    enabled: false
+    endpoint:
+      port: COM3
+      baud: 115200
+      parity: N
+    capabilities: [console]
+
+variables:
+  global:
+    iperf_server_ip: 192.168.70.10
+  station:
+    sn_prefix: TD2220
+  extract:
+    - name: bmc_fw
+      from: j44-bmc
+      method: cmd
+      cmd: "ipmitool mc info | awk '/Firmware Revision/{print $4}'"
+
+constants:
+  ssd_poh_max_750: 750
+  ssd_poh_max: 800
+
+plans: [fct_os, fct_full]

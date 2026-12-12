@@ -1,0 +1,26 @@
+# 测试方案：需要 OS + BMC 两条通道
+# 机台缺任一能力，station_schema.py 会报 CAPABILITY_MISSING —— 这是"下发前就拦住"的关键。
+
+id: fct_full
+name: FCT 完整方案（OS + BMC）
+
+tests:
+  - id: "4-1"
+    module: I2C_Scan_Test
+    enable: true
+    parallel: 1
+    timeout: 120
+    retry: 0
+    fail_continue: true
+    requires: [os]
+    params: {}
+
+  - id: "13-3"
+    module: CHECK_IPMI_INFO
+    enable: true
+    parallel: 1
+    timeout: 120
+    retry: 1
+    fail_continue: true
+    requires: [bmc]
+    params: {}

@@ -1,0 +1,45 @@
+# 机台配置（通用产测平台 P1 结构示例）
+#
+# 一个文件 = 一个机台。这里描述"这台机器能连什么、有哪些变量、跑哪些方案"，
+# **不描述测试逻辑**——逻辑在用例里，用例只声明它需要什么能力（capabilities）。
+#
+# 安全约定：**不写明文密码**。只写 password_env（环境变量名）或 credential_ref（凭据库引用）。
+
+id: st-j43-01
+name: MOC1.5 测试台（J43）
+rack: A
+slot: R1-S1
+
+targets:
+  # DUT = 对端主机（这边是 OS）
+  - name: j43-host
+    role: DUT
+    transport: ssh
+    endpoint:
+      host: 192.168.70.100
+      port: 22
+    capabilities: [os]
+    user: root
+    password_env: MOC_J43_PASS      # 从环境变量取，配置进 git 也不会漏口令
+
+variables:
+  global:                            # 跨机台共享
+    iperf_server_ip: 192.168.70.10
+    os_cmd_timeout: 120
+  station:                           # 本机台私有
+    sn_prefix: TD1110
+    fixture_id: F-07
+  extract:                           # 运行时从设备读出来，供后续用例引用 ${board_sn}
+    - name: board_sn
+      from: j43-host
+      method: regex
+      cmd: "dmidecode -s baseboard-serial-number"
+      pattern: "^([A-Z0-9]{10,20})$"
+
+constants:                           # 机型内部常量，可随需求自增，用例按名字读
+  ssd_poh_max: 800
+  fpga_reg_map:
+    0x10: version
+    0x11: temperature
+
+plans: [fct_os]                      # 该机台能跑哪些方案（方案在同一目录 config/plans/）

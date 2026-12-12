@@ -603,3 +603,121 @@ GET  /api/stats/compare?a=&b=      两轮结果对比
 - owner 只能从服务器 CLI 创建（`--role owner`），**不要做成 web 可分配**：
   否则拿到 admin 的人可以给自己升到 owner，等于没有分级
 - `runs.operator` 自动取登录用户名，前端无需填写
+
+### 十二、通用产测平台改造（2026-12-12 立项）
+
+**目标**：从「MOC 专用测试平台」演进为「通用设备测试平台」——
+新设备（DUT/UUT）接入靠写配置，不改代码；不设计成"按机型分叉"的结构，
+机型只是配置里的一个字段，不是架构维度（用户明确：不能唯机型验证）。
+
+#### 12.1 已确认的六项决策
+
+| # | 决策 |
+|---|---|
+| 1 | **工程师 `operator` 可以发起/停止测试，但配置只读**（页面可见、按钮锁死，后端同时拒绝写） |
+| 2 | **操作员可以看日志与报告**（不只是进度百分比） |
+| 3 | **CLI 建号保留，但仅 owner 在本机 + token 校验下可用**；其余账号创建走网页 |
+| 4 | **允许引入 `pyserial`**（唯一新增第三方依赖，已批准） |
+| 5 | **DUT = 对端主机；UUT = 挂在该主机下的接口设备**（串口/I2C/网口设备等），UUT 归属 DUT |
+| 6 | **不做机型试点**：不拿某个具体机型驱动设计，按通用设备抽象实现 |
+
+#### 12.2 概念模型（五层，与机型无关）
+
+```
+Station（机台/工位）
+└── Target（被测对象）
+     ├── DUT：对端主机（ssh / sftp / ftp → 一般是 OS）
+     └── UUT：主机下的接口设备（serial / i2c / net），必须声明父级 DUT
+Transport（连接方式）：ssh | sftp | ftp | serial，用例只调统一接口
+Variables（变量）：global / station / extract(运行时从设备导出) / constants(机型常量)
+Plan（测试方案）+ Case（用例）：用例声明 capabilities，平台按能力路由到 Target
+```
+
+- **用例不认识 IP、端口、路径、阈值**：只声明"我要 os 命令 / 我要串口读写"，
+  平台按 `capabilities` 找到对应 Target 与 Transport
+- **旧用例零改动**：`run_test()` 无参签名继续支持，内部经兼容层拿到旧 `get_env_config()` 视图
+
+#### 12.3 推进顺序（用户已批准，按序执行）
+
+| 阶段 | 内容 | 验收 | 状态 |
+|---|---|---|---|
+| **P1** | 配置模型 + 校验：`config/stations/*.yaml`、`config/plans/*.yaml` 结构落地；`station_schema.py` 做 schema/引用/冲突校验 | 示例机台通过校验；错误配置能准确报错；**运行链路完全不动** | 进行中 |
+| **P2** | 变量系统：global/station/extract/constants + `${name}` 引用 + 优先级 | `variable_store.py` 可独立校验/展示/导出；循环与未定义引用能报错 | **内核完成**（子进程接线待 P3，因 extract 需要 transport 才能执行） |
+| **P3** | Transport 抽象：ssh 收编现有 SessionManager，新增 serial（pyserial）、ftp；设备锁覆盖串口；全量前置采集执行 | `tests/selftest_p3.py` 全绿；demo 套件 D-10 PASS | **完成** |
+| **P4** | 鉴权重排 + 网页建号 + 审计：`viewer → user` 重命名、配置区只读锁定、账号管理接口 | 越权调接口 403；建号有审计 | 未开始 |
+
+> **顺序不可调**：先有配置与变量，transport 才有地方声明；先有 transport，鉴权才知道要保护哪些资源。
+> 反过来做会把权限判断写死在"机型/字段"上，越改越乱。
+
+#### 12.4 P1 的边界（本轮只做这些）
+
+- 只新增 `config/stations/`、`config/plans/` 与 `station_schema.py`，**不修改** `settings.py` / `app.py` / `planner.py`
+- 运行时仍走现有 `config/env/*.yaml` 与 `test_plan_*.yaml`，**现有功能零影响**
+- 校验器可独立执行：`py -3.9 station_schema.py validate config/stations/*.yaml`
+- 待 P2 接线时再做"旧 env → 新 station"的自动映射
+
+#### 12.5 与现有角色的映射（P4 落地）
+
+| 新定位 | 现有角色 | 变化 |
+|---|---|---|
+| 开发者 owner | `owner` | 不变 |
+| 现场运维 admin | `admin` | 不变 |
+| 工程师 operator | `operator` | 明确"配置只读"，后端拒绝写 |
+| 操作员 user | `viewer` | **重命名** `viewer → user`；允许看日志/报告，禁止看配置详情与发起测试 |
+
+#### 12.6 P2 决策与交付（2026-12-12）
+
+用户确认：
+1. **`extract` 全量前置**：一轮开跑前统一采集，失败即整轮不启动（不做按需触发）
+2. 变量优先级：**`extract` > `station` > `global` > `constants`**；机台的 `variables.global`
+   是"对平台 `config/globals.yaml` 的覆盖"，同层合并但保留来源标记
+3. **不再维护旧用例兼容**：存量 MOC1.5/2.0 用例已备份，后续用 `DEMO_FCT` 验证新机制
+
+交付：
+- `variable_store.py`：四层变量 + `${name}` 递归解析（含循环检测、未定义报错）+
+  `collect_extract()` 生成全量前置采集步骤（命令本身也可含 `${}`）+
+  `capability_map()`/`find_target()` 按能力路由 + `dump` 导出子进程消费的 JSON
+- `config/globals.yaml`：平台级全局默认（`os_cmd_timeout`/`log_level`/`timezone` …）
+- 用例备份：`.case_backup_20261212.zip`（96 个文件 = 26 + 58 + 9 用例 + 3 `__init__`），
+  已加入 `.gitignore`。**删除动作待用户最终确认**（删除后 MOC1.5/2.0 将无法再跑真机）
+- 验证：两套机台 check 通过；嵌套引用 `${sn_prefix}-0001` → `ABC-0001`；
+  采集值覆盖 `sn_prefix: ZZZ` 后 `full_sn` 跟着变 `ZZZ-0001`；循环引用与未定义变量均能报错退出码 1
+
+> **顺序说明**：`extract` 要执行就必须有 transport，所以 P2 只落地"变量内核"，
+> 真正的采集执行与子进程接线放在 P3 一起做——否则会先写一套临时 SSH 调用，P3 又要推倒。
+
+#### 12.7 P3 交付：Transport 抽象 + 全量前置采集（2026-12-12）
+
+**`transport.py`**：四类连接，统一接口 `open/close/exec/put/get/write/read_until`
+
+| 连接 | 实现要点 |
+|---|---|
+| `ssh` | 复用 `tool/ssh_runner.SSHRunner` → `SessionManager`，**不重造长连接与设备锁** |
+| `sftp` | 同一 SSH 连接开 sftp 通道，`open()` 时先验证通道可用 |
+| `ftp` | `ftplib`，可选 `tls`；**不支持 exec**，会明确抛 `TransportUnsupported` |
+| `serial` | `pyserial`（3.5，已批准并写入 requirements.txt）；**端口进程内独占**，被占直接报错 |
+| `mock` | 仅自测/演示用，**不进 schema 枚举**，配置文件里写不出来 |
+
+两条硬约束：
+- **凭据只认 `password_env`**：环境变量缺失直接报错，绝不空密码试登录；`credential_ref` 留到 P4 凭据库
+- **串口独占**：`_serial_locks` 记端口持有者，第二个使用者报"串口已被占用"；close 时只释放自己的锁
+
+**`extract_runner.py`**：全量前置执行器
+- 任一步失败 → 抛 `ExtractError` 并**中止**（后续步骤不再执行，已验证）
+- `regex` 类采集不匹配**算失败**（不静默返回空串——空值比报错更难查）
+- 产物 `{station, variables, extract[]}` JSON，子进程用 `MOC_VARS_FILE` 读
+- `--dry-run` 只列步骤；`--mock` 假连接；`--set k=v` 无硬件注入（演示用）
+
+**`config/vars.py`**：用例侧读取
+- `var(name, required=True)` 缺失抛 `VarMissing`；`all_variables()` / `describe()`
+- **不在 import 期读**：按 `路径 + mtime` 缓存，一轮换变量文件立即生效
+  （与当年 `settings.ENV_CONFIG` import 期定死是同一类坑）
+
+**`config/stations/st-demo.yaml`** + **`DEMO_FCT/DEMO_VARS.py`**（D-10）：无硬件验证链路
+- 有变量文件 → PASS；没有 → SKIP；变量组合不对 → FAIL
+
+**验证结果**
+- `tests/selftest_p3.py`：7 项全通过（cmd/regex/const、正则不匹配必失败、失败即中止、
+  串口独占、未开启不占锁、用例侧读取）
+- 完整 demo 套件实跑：`PASS 6 / FAIL 2 / ERROR 1 / SKIP 1 / TOTAL 10`，
+  D-10 PASS（FAIL/ERROR/SKIP 是 D-2/D-4/D-3 的既定演示结果）

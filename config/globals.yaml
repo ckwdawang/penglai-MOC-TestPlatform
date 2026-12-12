@@ -1,0 +1,12 @@
+# 平台全局变量（所有机台共享）
+#
+# 机台的 variables.global 会覆盖这里同名的值——所以"平台默认 + 站点微调"
+# 不需要在每个机台重复写一遍。
+#
+# 注意：这里只放**非敏感**默认值。凭据一律走 password_env / credential_ref。
+
+variables:
+  os_cmd_timeout: 120          # OS 命令默认超时（秒）
+  bmc_cmd_timeout: 60
+  log_level: INFO
+  timezone: Asia/Shanghai
