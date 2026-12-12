@@ -80,10 +80,27 @@ function renderDuts() {
           <span class="name">${d.name}</span>
           <span class="id">${d.dut_id}</span>
         </div>
-        <div class="ips">OS ${d.os_ip || "-"} · BMC ${d.bmc_ip || "-"} · 默认 ${d.suite || "-"}</div>
+        ${describeDut(d)}
         ${busy}
       </div>`;
   }).join("");
+}
+
+/**
+ * 机位卡片第二行。
+ *
+ * 工程师（operator）拿不到 /api/duts 的完整字段（IP 属于机台配置，已屏蔽），
+ * 所以这里按"有什么显示什么"：有 IP 就显示 IP，没有就显示槽位与默认套件。
+ * 不要写成 `d.os_ip || "-"` —— 那会在页面上留下 "OS - · BMC -" 的痕迹，
+ * 看起来像配置缺失，其实是权限裁剪。
+ */
+function describeDut(d) {
+  const parts = [];
+  if (d.os_ip) parts.push(`OS ${d.os_ip}`);
+  if (d.bmc_ip) parts.push(`BMC ${d.bmc_ip}`);
+  if (d.slot_code) parts.push(`槽位 ${d.slot_code}`);
+  if (d.suite) parts.push(`默认 ${d.suite}`);
+  return `<div class="ips">${parts.length ? parts.join(" · ") : "—"}</div>`;
 }
 
 function pickDut(id) {

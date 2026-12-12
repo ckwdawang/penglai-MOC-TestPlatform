@@ -553,7 +553,8 @@ async function init() {
   const me = await loadWho();
   C.role = (me && me.role) || "";
   // 操作员（viewer）看不到配置：手动输 URL 也挡在这里
-  if (!can("viewConfig", C.role)) {
+  // 工程师/操作员看不到机位配置：手动输 URL 也挡在这里
+  if (!can("station", C.role)) {
     location.replace("/web/grid.html");
     return;
   }

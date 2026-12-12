@@ -49,8 +49,9 @@ function renderUsers() {
         `<button class="link-btn" onclick="openRole('${esc(u.username)}')">改角色</button>` +
         `<button class="link-btn" onclick="openPwd('${esc(u.username)}')">重置密码</button>` +
         (u.enabled
-          ? `<button class="link-btn danger-text" onclick="toggleUser('${esc(u.username)}',false)">停用</button>`
-          : `<button class="link-btn" onclick="toggleUser('${esc(u.username)}',true)">启用</button>`);
+          ? `<button class="link-btn" onclick="toggleUser('${esc(u.username)}',false)">停用</button>`
+          : `<button class="link-btn" onclick="toggleUser('${esc(u.username)}',true)">启用</button>`) +
+        `<button class="link-btn danger-text" onclick="deleteUser('${esc(u.username)}', '${esc(u.role)}')">删除</button>`;
     } else if (u.role === "owner") {
       ops = '<span class="muted">仅服务器 CLI 可管理</span>';
     } else if (u.is_self) {
@@ -201,6 +202,32 @@ async function submitForm() {
     await loadAudit();
   } catch (e) {
     showMsg(e.message, "err");
+  }
+}
+
+/**
+ * 物理删除账号（用户要求：页面不再显示、数据库清除）。
+ *
+ * 这里用两次确认：第一次说清后果，第二次是浏览器原生 confirm —— 不是为了麻烦，
+ * 而是这个动作**不可撤销**，且历史 runs.operator 里的名字会变成"查不到身份的记录"。
+ * 单纯停用请用「停用」，它保留账号与追溯关系。
+ */
+async function deleteUser(username, role) {
+  const tip = `即将删除账号「${username}」（${roleText(role)}）。\n\n`
+    + "这个动作不可撤销：\n"
+    + "· 账号与登录会话立即从数据库清除\n"
+    + "· 该用户名下的历史测试记录仍然保留，但再按操作人筛选就找不到这个账号了\n"
+    + "· 若之后重建同名账号，新旧历史会混在同一串名字下\n\n"
+    + "如果只是人员离职但仍需追溯，请改用「停用」。\n\n确定删除？";
+  if (!confirm(tip)) return;
+  if (!confirm(`再次确认：永久删除「${username}」？`)) return;
+  try {
+    await api(`/api/users/${encodeURIComponent(username)}`, { method: "DELETE" });
+    toast(`已删除账号 ${username}`);
+    await reload();
+    await loadAudit();
+  } catch (e) {
+    toast(e.message, "err");
   }
 }
 

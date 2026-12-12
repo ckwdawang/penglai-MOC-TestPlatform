@@ -51,12 +51,20 @@ LOCK_MINUTES = int((os.environ.get("LOGIN_LOCK_MINUTES") or "10").strip() or 10)
 #: 注意：viewer 这个值**不改名**（库里已有账号），只在界面上显示为「操作员」。
 #: 角色值一旦改，历史 runs.operator、审计记录、外部脚本都会对不上。
 ROLES = ("owner", "admin", "operator", "viewer")
-#: 允许发起测试 / 停止 / 续跑的角色
+#: 允许发起测试 / 停止 / 续跑的角色（**单台页**用）
 CAN_RUN = ("owner", "admin", "operator")
 #: 允许改配置（机位/机架/阶段）、管账号、导密钥的角色（= 历史 CAN_ADMIN）
 CAN_ADMIN = ("owner", "admin")
-#: 允许**读**配置详情的角色（工程师能看，但改不了）
-CAN_VIEW_CONFIG = ("owner", "admin", "operator")
+#: 允许看**机台/机位配置详情**的角色：IP、凭据引用、station 绑定关系。
+#: 工程师（operator）**刻意不在内** —— 他跑测试用不到 IP，看到就是多一份泄露面，
+#: 而且现场最容易发生的误操作就是"工程师顺手把某台的 IP 改了"。
+CAN_VIEW_STATION = ("owner", "admin")
+#: 允许看**测试方案**（套件 / 测试项）的角色。工程师要发起测试，必须能选套件。
+CAN_VIEW_PLAN = ("owner", "admin", "operator")
+#: 允许在**槽位看板**上操作（整批提交 / 扫码投入 / 全选清空）。
+#: 看板是"老化架整批上架"的操作台，误点一次就是 40 台一起开跑，
+#: 所以和"单台发起测试"分开授权：工程师可单台跑，不能在看板整批下指令。
+CAN_BOARD = ("owner", "admin")
 #: 允许建/改 admin 级账号的角色（只有开发者，防止 admin 自我提权）
 CAN_CREATE_ADMIN = ("owner",)
 #: 每个角色能创建/管理的最高角色（管理半径：只能管比自己低的或同级的下级）
@@ -270,6 +278,26 @@ def set_enabled(username: str, enabled: bool) -> bool:
         return bool(cur.rowcount)
 
 
+def delete_user(username: str) -> bool:
+    """**物理删除**账号 + 全部会话。
+
+    用户明确要求"数据库清除"，所以这里不留软删除痕迹。代价必须说清楚：
+
+    - 历史 `runs.operator` 存的是用户名**字符串**，删账号后那些记录仍显示这个名字，
+      但再点进"按操作人筛选"就找不到对应账号了（记录不会消失，只是失去身份）
+    - 同一个用户名重建后，新旧历史会混在同一串名字下 —— 统计分不清谁是谁
+
+    所以只用于"建错了 / 人员已离职且不再追溯"的场景；单纯停用请用 set_enabled。
+    """
+    with get_conn(write=True) as conn:
+        row = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+        if not row:
+            return False
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
+        cur = conn.execute("DELETE FROM users WHERE username = ?", (username,))
+        return bool(cur.rowcount)
+
+
 def set_role(username: str, role: str) -> bool:
     """改角色。改完**踢掉该账号所有会话** —— 权限变了还留着旧会话，
     等于降级要等 8 小时才生效（他手里的 Cookie 仍是旧角色的权限快照？不是，
@@ -442,9 +470,19 @@ def can_admin(user: Optional[Dict[str, Any]]) -> bool:
     return bool(user) and user.get("role") in CAN_ADMIN
 
 
-def can_view_config(user: Optional[Dict[str, Any]]) -> bool:
-    """能看配置详情（含 IP 等）。viewer 只能看机台状态，不给配置。"""
-    return bool(user) and user.get("role") in CAN_VIEW_CONFIG
+def can_view_station(user: Optional[Dict[str, Any]]) -> bool:
+    """能看机位/机台配置详情（IP、凭据引用、station 绑定）。"""
+    return bool(user) and user.get("role") in CAN_VIEW_STATION
+
+
+def can_view_plan(user: Optional[Dict[str, Any]]) -> bool:
+    """能看测试方案（套件 / 测试项）。"""
+    return bool(user) and user.get("role") in CAN_VIEW_PLAN
+
+
+def can_board(user: Optional[Dict[str, Any]]) -> bool:
+    """能在槽位看板上操作（整批提交 / 扫码投入）。"""
+    return bool(user) and user.get("role") in CAN_BOARD
 
 
 def can_create_admin(user: Optional[Dict[str, Any]]) -> bool:

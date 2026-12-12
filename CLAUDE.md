@@ -111,9 +111,13 @@ set MAX_CONCURRENT_RUNS=40 && py -3.9 app.py     :: 老化架整批上架，按�
 - 服务端 Session + HttpOnly Cookie（`moc_sid`），**不用 JWT**：SSE 的 `EventSource` 不能自定义请求头
 - 密码 `hashlib.scrypt`；失败 5 次锁 10 分钟；会话 8 小时滑动续期
 - 角色是包含关系：`owner`（开发者）⊃ `admin`（现场运维）⊃ `operator`（工程师）⊃ `viewer`（操作员）
-  - 能力元组集中在 `auth.py`：`CAN_RUN` / `CAN_ADMIN` / `CAN_VIEW_CONFIG` / `CAN_CREATE_ADMIN` / `MANAGEABLE`
-  - **`operator` 能发起测试、能看配置，但配置只读**（后端 403，不是只灰按钮）
-  - **`viewer` 只看阶段/进度/机台状态/日志报告**，`/api/duts` 对它只返回状态字段
+  - 能力元组集中在 `auth.py`：`CAN_RUN` / `CAN_ADMIN` / `CAN_VIEW_STATION` / `CAN_VIEW_PLAN`
+    / `CAN_BOARD` / `CAN_CREATE_ADMIN` / `MANAGEABLE`
+  - **`operator` 单台发起测试 + 看统计报告；机台配置对它屏蔽**（`/api/duts` 精简、`/api/stations` 403）
+  - **`operator` 在看板上只读**（整批提交走 `CAN_BOARD`，仅 owner/admin）
+  - **`viewer` 只看阶段/进度/机台状态/日志报告**
+- 账号可从网页物理删除（`DELETE /api/users/{u}`），删除不可逆且会清会话；
+  要保留追溯请用「停用」
 - 账号日常在网页 `/web/users.html` 创建（owner/admin）；**`owner` 角色只能服务器 CLI 建**
 - 服务器 CLI 降级为救急通道：先 `auth.py init-cli-token`，写操作须带 `--token` 或 `MOC_CLI_TOKEN`
 - 账号与配置变更写 `audit_log`（谁、对谁、什么动作、何时、来源 IP）

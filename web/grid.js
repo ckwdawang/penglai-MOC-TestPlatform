@@ -799,8 +799,8 @@ async function refreshDrawer() {
 
   const active = run.status === "running" || run.status === "pending";
   // 操作员没有停止权限：按钮直接不给，避免"点了报 403"这种无意义交互
-  const canRun = can("run", window.CUR_ROLE);
-  $("dw-stop").style.display = canRun ? "" : "none";
+  const canStop = can("run", window.CUR_ROLE);
+  $("dw-stop").style.display = canStop ? "" : "none";
   $("dw-stop").disabled = !active;
   const hasReport = !!(run.report_dir && (run.reports || []).length);
   $("dw-report").style.display = hasReport ? "" : "none";
@@ -947,9 +947,10 @@ async function init() {
   const me = await loadWho();
   const role = (me && me.role) || "";
 
-  // 操作员（viewer）：看板只用来"看进度和机台状态"，提交/扫码这些都是写操作。
+  // 看板只对 owner/admin 开放写操作：整批提交误点一次就是 40 台一起开跑。
+  // 工程师仍可在「单台测试」页发起单台测试，但看板只是"看板"。
   // 前端收起来 + 后端 403 双保险。
-  if (!can("run", role)) {
+  if (!can("board", role)) {
     document.body.classList.add("viewer-only-board");
     const submitBtn = $("btn-submit");
     if (submitBtn) submitBtn.closest(".toolbar").style.display = "none";

@@ -845,3 +845,63 @@ CLI: 无 token 拒绝 / 错 token 拒绝 / 正确 token 建号成功 / 环境变
 > 注意：走 Web 链路时**环境检查仍按机位的 `os_ip` 连接**，`st-demo` 用的
 > `192.0.2.10` 是文档保留地址，所以验证变量链路必须带 `skip_env_check=true`。
 > 这不是 P4-B 的缺陷 —— 环境检查与变量采集是两条独立的前置链路。
+
+#### 12.10 权限二次收紧 + 账号删除（2026-12-12）
+
+用户口径变化：**工程师不再"只看不改"，而是看不到机台配置**；看板对工程师只读；
+账号管理新增**物理删除**。
+
+**能力元组重新拆分（`auth.py`）**
+
+```python
+CAN_RUN          = ("owner", "admin", "operator")   # 单台发起/停止/续跑
+CAN_ADMIN        = ("owner", "admin")               # 改配置 / 管账号 / 导密钥
+CAN_VIEW_STATION = ("owner", "admin")               # 看机位/机台配置详情（IP 等）
+CAN_VIEW_PLAN    = ("owner", "admin", "operator")   # 看套件/测试项（跑测试要选）
+CAN_BOARD        = ("owner", "admin")               # 看板整批提交 / 扫码投入
+CAN_CREATE_ADMIN = ("owner",)
+```
+
+关键：**把"看配置"拆成 `station` 与 `plan` 两个能力**。
+工程师跑测试必须能选套件（`plan`），但不需要 IP（`station`）。
+拆开后才能做到"能发起测试但看不到机台配置" —— 用一个 `CAN_VIEW_CONFIG` 做不到。
+
+**接口变化**
+
+| 接口 | 之前 | 现在 |
+|---|---|---|
+| `GET /api/duts` | operator 拿完整 | operator 也走**精简版**（9 状态字段 + `redacted:true`） |
+| `GET /api/stations` | operator 可读 | **403**（仅 owner/admin） |
+| `GET /api/suites` `/api/plan` `/api/tests` | operator 可读 | 保持可读（`CAN_VIEW_PLAN`） |
+| `POST /api/lots` | `CAN_RUN` | **`CAN_BOARD`** → operator 403 |
+| `POST /api/runs` | `CAN_RUN` | 不变（工程师单台可跑） |
+| `DELETE /api/users/{u}` | 无 | 新增，物理删除，走 `can_manage` |
+
+**前端**
+
+- `CAN` 表新增 `station` / `plan` / `board`，删掉 `viewConfig`
+- 导航「机位配置」标 `data-need="station"`；「统计与对比」改为全员可见
+- `duts.js` 对无 `station` 权限者直接跳走；`grid.js` 用 `can("board")` 控制看板写操作
+- 单台页机位卡片改用 `describeDut()`：有 IP 显 IP，没有就显槽位/套件。
+  **不要写 `d.os_ip || "-"`** —— 那会在页面留下 "OS - · BMC -"，看起来像配置缺失，
+  实际是权限裁剪，现场会误判成"机位没配好"
+- 账号管理页操作列新增红色「删除」，两次确认（讲清后果 + 再确认一次）
+
+**删除的四条保护**（`auth.can_manage` + 接口层）
+
+1. 不能删自己（否则 admin 删掉自己就没人管了）
+2. 不能删 owner（owner 只能 CLI 创建，也不能网页删除）
+3. admin 删不了 admin（同级）
+4. 删除时一并清 `sessions`，旧 Cookie 下一次请求即失效（已实测 401）
+
+**实测（临时库）**
+
+```
+operator: duts 200(精简) / stations 403 / suites 200 / plan 200 / lots POST 403 / runs 400(过权限)
+viewer  : suites 403 / plan 403 / lots POST 403
+删除    : admin 删 admin→403 / 删 owner→403 / 删自己→403 / 删 operator→200
+          owner 删 admin→200 / 删不存在→404 / 删自己→403
+删除后  : 被删账号登录 401；已登录的旧会话立即 401
+审计    : user.delete ×2（含被删账号原角色）
+看板    : operator/viewer 的扫码栏与工具栏 display:none；admin 正常
+```

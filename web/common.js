@@ -86,12 +86,20 @@ const ROLE_META = {
 };
 
 /* 与后端 auth.py 的能力元组一一对应。前端只用来"灰按钮/藏面板"，
- * 真正的判定在后端 —— 改 DOM 绕不过去。 */
+ * 真正的判定在后端 —— 改 DOM 绕不过去。
+ *
+ * 关键分层（2026-12-12 定）：
+ *   station —— 机位/机台配置详情（IP、凭据、station 绑定）。工程师看不到
+ *   plan    —— 测试方案（套件/测试项）。工程师要发起测试，必须能选
+ *   board   —— 槽位看板的整批操作。误点一次 40 台一起开跑，所以只给 owner/admin
+ */
 const CAN = {
-  run:        ["owner", "admin", "operator"],
-  config:     ["owner", "admin"],                 // 改配置
-  viewConfig: ["owner", "admin", "operator"],     // 看配置
-  users:      ["owner", "admin"],                 // 账号管理
+  run:     ["owner", "admin", "operator"],   // 单台发起/停止测试
+  config:  ["owner", "admin"],               // 改配置
+  station: ["owner", "admin"],               // 看机位/机台配置
+  plan:    ["owner", "admin", "operator"],   // 看套件与测试项
+  board:   ["owner", "admin"],               // 看板整批提交 / 扫码投入
+  users:   ["owner", "admin"],               // 账号管理
 };
 
 function can(what, role) {

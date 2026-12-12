@@ -197,8 +197,8 @@ def health() -> Dict[str, Any]:
 
 @app.get("/api/tests")
 def api_list_tests(request: Request) -> Dict[str, Any]:
-    """列出已注册测试项（配置信息，viewer 不可见）。"""
-    if not auth.can_view_config(_current_user(request)):
+    """列出已注册测试项（方案信息：工程师及以上可见）。"""
+    if not auth.can_view_plan(_current_user(request)):
         raise _err(403, "FORBIDDEN", "操作员只能查看测试进度，不能查看测试配置")
     items = list_tests()
     return {"total": len(items), "tests": items}
@@ -402,8 +402,8 @@ def api_me(request: Request) -> Dict[str, Any]:
 
 @app.get("/api/suites")
 def api_suites(request: Request) -> Dict[str, Any]:
-    """可选 suite 列表（排除临时 suite）。属于配置信息，viewer 不可见。"""
-    if not auth.can_view_config(_current_user(request)):
+    """可选 suite 列表（排除临时 suite）。属于方案信息，工程师及以上可见。"""
+    if not auth.can_view_plan(_current_user(request)):
         raise _err(403, "FORBIDDEN", "操作员只能查看测试进度，不能查看测试配置")
     items = planner.list_suites()
     return {"total": len(items), "suites": items}
@@ -412,8 +412,8 @@ def api_suites(request: Request) -> Dict[str, Any]:
 @app.get("/api/plan")
 def api_plan(request: Request,
              suite: str = Query(..., description="suite 名，如 v2.0")) -> Dict[str, Any]:
-    """该 suite 的 testplan 测试项清单（供勾选）。属于配置信息，viewer 不可见。"""
-    if not auth.can_view_config(_current_user(request)):
+    """该 suite 的 testplan 测试项清单（供勾选）。工程师及以上可见。"""
+    if not auth.can_view_plan(_current_user(request)):
         raise _err(403, "FORBIDDEN", "操作员只能查看测试进度，不能查看测试配置")
     try:
         items = planner.list_plan_options(suite)
@@ -453,7 +453,7 @@ def api_duts(request: Request,
         item["active_run"] = active["id"] if active else None
         item["active_status"] = active["status"] if active else None
 
-    if not auth.can_view_config(_current_user(request)):
+    if not auth.can_view_station(_current_user(request)):
         items = [{k: it.get(k) for k in VIEWER_DUT_FIELDS} for it in items]
         return {"total": len(items), "duts": items,
                 "rack": dut_store.get_settings(), "redacted": True}
@@ -544,7 +544,7 @@ def _redact_run(user: Optional[Dict[str, Any]], run: Dict[str, Any]) -> Dict[str
     用白名单剔除而不是新建视图：runs 的字段会随功能增加，白名单一旦漏项，
     代价是"少显示一个字段"（能查到、能补），不会变成"泄露一个配置"。
     """
-    if auth.can_view_config(user) or not run:
+    if auth.can_view_station(user) or not run:
         return run
     run.pop("os_ip", None)
     return run
@@ -558,8 +558,8 @@ def api_stations(request: Request) -> Dict[str, Any]:
     不做完整校验 —— 结构问题由 `station_schema.py check-all` 统一拦，别在
     每次打开配置页都跑一遍跨文件冲突检测。
     """
-    if not auth.can_view_config(_current_user(request)):
-        raise _err(403, "FORBIDDEN", "操作员不能查看机台配置")
+    if not auth.can_view_station(_current_user(request)):
+        raise _err(403, "FORBIDDEN", "机台配置仅管理员与开发者可见")
     items = []
     for f in sorted(STATIONS_DIR.glob("*.yaml")):
         try:
@@ -910,6 +910,31 @@ def api_reset_user_password(username: str, body: UserPassword,
     return {"ok": True, "username": username}
 
 
+@app.delete("/api/users/{username}")
+def api_delete_user(username: str, request: Request) -> Dict[str, Any]:
+    """**物理删除**账号（含全部会话），数据库不留记录。
+
+    权限与管理半径一致：不能删自己、不能删 owner、admin 删不了 admin。
+    审计里留一行 —— 账号没了，但"谁在什么时候删了谁"必须查得到。
+    """
+    user = _require_user_admin(request)
+    target = auth.get_user_by_name(username)
+    if not target:
+        raise _err(404, "USER_NOT_FOUND", f"账号不存在: {username}")
+    if not auth.can_manage(user, target.get("role") or "",
+                           target_name=target.get("username") or ""):
+        raise _err(403, "FORBIDDEN",
+                   "不能删除该账号（可能是自己、同级、上级，或 owner）；"
+                   "人员离职但需保留追溯请改用「停用」")
+    ok = auth.delete_user(username)
+    if not ok:
+        raise _err(404, "USER_NOT_FOUND", f"账号不存在: {username}")
+    auth.audit("user.delete", actor=user.get("username") or "",
+               actor_role=user.get("role") or "", target=username,
+               detail=f"role={target.get('role')} 物理删除", ip=_client_ip(request))
+    return {"ok": True, "username": username, "deleted": True}
+
+
 class MyPassword(BaseModel):
     old_password: str
     new_password: str
@@ -1008,8 +1033,10 @@ def api_create_lot(body: LotCreate, request: Request) -> Dict[str, Any]:
     未插板/网络未就绪，为了 2 台把另外 38 台打回去不划算。
     """
     user = _current_user(request)
-    if not auth.can_run(user):
-        raise _err(403, "FORBIDDEN", "无发起测试权限（需要 operator 及以上角色）")
+    if not auth.can_board(user):
+        raise _err(403, "FORBIDDEN",
+                   "整批提交属于槽位看板操作，仅管理员与开发者可用；"
+                   "工程师可在「单台测试」页发起单台测试")
 
     # 去重但保序：前端可能勾选重复，顺序保留便于对照槽位表
     seen = set()
