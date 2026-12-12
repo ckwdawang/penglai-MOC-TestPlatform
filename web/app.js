@@ -375,7 +375,10 @@ async function loadFullLog() {
 }
 
 function renderRun(run) {
-  $("r-id").textContent = run.id;
+  const ridEl = $("r-id");
+  ridEl.textContent = run.id;
+  ridEl.title = `${run.id}（点击复制）`;
+  ridEl.onclick = (ev) => copyRunId(ev, run.id);
   $("r-status").innerHTML = badge(run.status);
   const skip = run.skip_env_check ? " · <span style=\"color:var(--warn)\">已跳过环境检查</span>" : "";
   // 槽位是下发时的快照：机位后来换位置或退役，这里仍显示当初那一格
@@ -506,6 +509,68 @@ function openReport() {
 
 /* ---------------- 历史 ---------------- */
 
+/**
+ * 把 `2026-12-01T15:48:15` 显示成人一眼能读的时间。
+ *
+ * 只做字符串切片，不用 Date 解析：created_at 存的就是本地时间字符串，
+ * 丢给 Date 会按"浏览器所在时区"重新解释，换台机器看就对不上。
+ */
+function fmtTime(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(iso || ""));
+  if (!m) return iso || "-";
+  const [, y, mo, d, hh, mi] = m;
+  const pad = (n) => String(n).padStart(2, "0");
+  const now = new Date();
+  const dayStr = `${y}-${mo}-${d}`;
+  const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const y2 = new Date(now.getTime() - 86400000);
+  const yestStr = `${y2.getFullYear()}-${pad(y2.getMonth() + 1)}-${pad(y2.getDate())}`;
+  if (dayStr === todayStr) return `今天 ${hh}:${mi}`;
+  if (dayStr === yestStr) return `昨天 ${hh}:${mi}`;
+  if (String(y) === String(now.getFullYear())) return `${mo}-${d} ${hh}:${mi}`;
+  return `${y}-${mo}-${d} ${hh}:${mi}`;
+}
+
+/**
+ * 复制文本到剪贴板。
+ *
+ * 关键：内网是 **HTTP**（`http://192.168.x.x:8000`），不属于 secure context，
+ * `navigator.clipboard` 在这种环境下是 undefined —— 只写一行 clipboard API，
+ * 现场点下去会毫无反应。所以优先 clipboard，回落隐藏 textarea + execCommand。
+ */
+function copyText(text) {
+  const fallback = () => {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;top:-1000px;left:0;opacity:0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  };
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(
+        () => toast(`已复制 ${text}`, "ok"),
+        () => {
+          const ok = fallback();
+          toast(ok ? `已复制 ${text}` : "复制失败，请手动选中", ok ? "ok" : "err");
+        });
+      return;
+    }
+  } catch (e) { /* 落到同步回落 */ }
+  const ok = fallback();
+  toast(ok ? `已复制 ${text}` : "复制失败，请手动选中", ok ? "ok" : "err");
+}
+
+/** 点 run id 复制。必须阻止冒泡，否则会顺带打开这一轮的详情。 */
+function copyRunId(ev, id) {
+  if (ev) ev.stopPropagation();
+  copyText(id);
+}
+
 async function loadHistory() {
   try {
     const d = await api("/api/runs?limit=8");
@@ -515,8 +580,10 @@ async function loadHistory() {
     }
     $("history").innerHTML = d.runs.map((r) => `
       <div class="item" onclick="watchRun('${r.id}')">
-        <span class="rid">${r.id}</span>
-        <span style="flex:1">${r.dut_id}</span>
+        <span class="rid" title="${esc(r.id)}（点击复制）"
+              onclick="copyRunId(event, '${esc(r.id)}')">${esc(r.id.slice(0, 8))}</span>
+        <span class="rdut">${esc(r.dut_id)}</span>
+        <span class="rtime">${fmtTime(r.created_at)}</span>
         ${badge(r.status)}
       </div>`).join("");
   } catch (e) {

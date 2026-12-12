@@ -495,6 +495,40 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .history .item:last-child { border-bottom: none; }
 .history .item .rid { font-family: var(--mono); color: var(--muted); }
+/* 历史列表：id 可点复制、时间靠右。
+ * id 只显示前 8 位（12 位太长，300px 的历史列里会把机位名挤没），
+ * 完整 id 在 title 与点击复制里，不丢信息。 */
+.history .item .rid {
+  cursor: copy;
+  flex: 0 0 auto;
+}
+.history .item .rid:hover {
+  color: var(--accent);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.history .item .rdut {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history .item .rtime {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 运行详情里的 run id 同样可点复制 */
+#r-id { cursor: copy; }
+#r-id:hover {
+  color: var(--accent);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
 
 #toast {
   position: static;
